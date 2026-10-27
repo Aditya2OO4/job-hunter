@@ -12,6 +12,7 @@ Final score = weighted blend. Anything below settings.min_match_score_to_tailor
 (default 0.50 per Aditya's instruction) is skipped entirely - no tailoring, no
 application attempt.
 """
+import html
 import json
 import re
 from functools import lru_cache
@@ -27,7 +28,7 @@ TEXT_SIM_WEIGHT = 0.30
 
 @lru_cache(maxsize=1)
 def load_resume_master() -> dict:
-    with open(settings.resume_master_path, "r") as f:
+    with open(settings.resume_master_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -52,13 +53,54 @@ def _flatten_all_bullets(master: dict) -> list[str]:
 
 
 def _strip_html(text: str) -> str:
-    return re.sub(r"<[^>]+>", " ", text or "")
+    return html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+
+
+# Parenthetical qualifiers that describe proficiency rather than name a skill,
+# e.g. "Docker (basic)" - these are never used as match aliases on their own.
+_NON_SKILL_QUALIFIERS = {"basic", "local models", "as a personal skill claim"}
+
+
+def _skill_aliases(skill: str) -> set[str]:
+    """
+    Expand a taxonomy entry into the forms a JD might actually use:
+      "Fine-tuning (BERT)"       -> {"fine-tuning (bert)", "fine-tuning", "bert"}
+      "Computer Vision (OpenCV)" -> {..., "computer vision", "opencv"}
+      "SQLAlchemy 2.0"           -> {"sqlalchemy 2.0", "sqlalchemy"}
+    """
+    skill = skill.lower().strip()
+    aliases = {skill}
+    m = re.match(r"^(.*?)\s*\((.*)\)$", skill)
+    if m:
+        aliases.add(m.group(1).strip())
+        if m.group(2).strip() not in _NON_SKILL_QUALIFIERS:
+            aliases.add(m.group(2).strip())
+    aliases.add(re.sub(r"\s+\d+(\.\d+)*$", "", skill))  # drop trailing version numbers
+    return {a for a in aliases if a}
+
+
+@lru_cache(maxsize=1)
+def _skill_patterns() -> dict[str, re.Pattern]:
+    """skill -> compiled regex matching any alias as a whole word (optional plural 's')."""
+    patterns = {}
+    for skill in _flatten_skills(load_resume_master()["skill_taxonomy"]):
+        alts = []
+        for alias in sorted(_skill_aliases(skill), key=len, reverse=True):
+            base = alias[:-1] if alias.endswith("s") and len(alias) > 3 else alias
+            alts.append(re.escape(base) + "s?")
+        patterns[skill] = re.compile(r"(?<![a-z0-9])(?:" + "|".join(alts) + r")(?![a-z0-9])")
+    return patterns
 
 
 def extract_skill_hits(jd_text: str, known_skills: set[str]) -> dict:
-    """Find which known skills appear in the JD text (simple substring match, case-insensitive)."""
+    """
+    Find which known skills appear in the JD text (case-insensitive, whole-word).
+    Whole-word matching avoids false positives like "git" in "digital" or
+    "render" in "rendering"; aliasing lets "Fine-tuning (BERT)" match "BERT".
+    """
     jd_lower = _strip_html(jd_text).lower()
-    hits = [s for s in known_skills if s in jd_lower]
+    patterns = _skill_patterns()
+    hits = sorted(s for s in known_skills if s in patterns and patterns[s].search(jd_lower))
     return {"matched_skills": hits, "match_count": len(hits), "total_known_skills": len(known_skills)}
 
 
