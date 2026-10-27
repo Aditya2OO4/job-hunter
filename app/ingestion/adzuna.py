@@ -8,12 +8,15 @@ specific companies, just skill/JD match.
 
 Docs: https://developer.adzuna.com/docs/search
 """
+import logging
 from datetime import datetime
 
 import httpx
 
 from app.core.config import settings
 from app.models.job import SourcePlatform, ApplyType
+
+logger = logging.getLogger(__name__)
 
 ADZUNA_BASE = "https://api.adzuna.com/v1/api/jobs"
 
@@ -74,6 +77,9 @@ def _parse_date(value: str | None) -> datetime | None:
 
 def fetch_jobs(search_terms: list[str] | None = None, country: str = "in") -> list[dict]:
     """Pull + normalize jobs across all default (or given) search terms, deduped by source_job_id."""
+    if not settings.adzuna_app_id or not settings.adzuna_app_key:
+        logger.warning("ADZUNA_APP_ID/ADZUNA_APP_KEY not set - skipping Adzuna")
+        return []
     terms = search_terms or DEFAULT_SEARCH_TERMS
     seen_ids = set()
     results = []

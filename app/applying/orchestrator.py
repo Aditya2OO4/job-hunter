@@ -61,9 +61,8 @@ def apply_to_job(db: Session, application: Application) -> Application:
     if success:
         application.status = ApplicationStatus.awaiting_user_review
         application.status_detail = detail
-        application.notified_at = datetime.utcnow()
         db.commit()
-        email_notifier.notify_manual_action_needed(job, application, detail)
+        _notify_manual(db, job, application, detail)
         return application
 
     # --- Tier 3: Nothing automatable, just notify with link ---
@@ -73,10 +72,17 @@ def apply_to_job(db: Session, application: Application) -> Application:
 def _mark_manual_needed(db: Session, job: JobPosting, application: Application, detail: str) -> Application:
     application.status = ApplicationStatus.manual_needed
     application.status_detail = detail
-    application.notified_at = datetime.utcnow()
     db.commit()
-    email_notifier.notify_manual_action_needed(job, application, detail)
+    _notify_manual(db, job, application, detail)
     return application
+
+
+def _notify_manual(db: Session, job: JobPosting, application: Application, detail: str) -> None:
+    # Only record notified_at if the email actually went out, so a broken SMTP
+    # config is visible in the DB instead of looking like the user was told.
+    if email_notifier.notify_manual_action_needed(job, application, detail):
+        application.notified_at = datetime.utcnow()
+        db.commit()
 
 
 def _attempt_api_submit(job: JobPosting, resume_path: str) -> tuple[bool, str]:

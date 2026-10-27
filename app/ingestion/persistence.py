@@ -3,6 +3,7 @@ Persistence: writes scored job dicts (from orchestrator.run_pipeline) into Postg
 deduplicating on (source, source_job_id) via the DB unique constraint.
 """
 import logging
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +12,13 @@ from app.core.config import settings
 from app.models.job import JobPosting, ApplicationStatus, Application
 
 logger = logging.getLogger(__name__)
+
+
+def _to_naive_utc(value: datetime | None) -> datetime | None:
+    """DB columns are naive UTC; sources return a mix of aware and naive datetimes."""
+    if value is not None and value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
 
 
 def upsert_job(db: Session, job: dict) -> JobPosting | None:
@@ -55,7 +63,7 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
         remote=job.get("remote", False),
         jd_raw_text=job["jd_raw_text"],
         jd_skills_extracted={"matched_skills": job.get("match_breakdown", {}).get("matched_skills", [])},
-        posted_at=job.get("posted_at"),
+        posted_at=_to_naive_utc(job.get("posted_at")),
         match_score=job.get("match_score"),
         match_breakdown=job.get("match_breakdown", {}),
     )

@@ -7,6 +7,7 @@ including company ATS pages (Greenhouse/Lever/Workable often show up in results)
 
 Docs: https://jooble.org/api/about
 """
+import logging
 from datetime import datetime
 
 import httpx
@@ -14,6 +15,8 @@ import httpx
 from app.core.config import settings
 from app.models.job import SourcePlatform, ApplyType
 from app.ingestion.adzuna import DEFAULT_SEARCH_TERMS
+
+logger = logging.getLogger(__name__)
 
 JOOBLE_URL_TEMPLATE = "https://jooble.org/api/{key}"
 
@@ -54,6 +57,9 @@ def _parse_date(value: str | None) -> datetime | None:
 
 
 def fetch_jobs(search_terms: list[str] | None = None, location: str = "India") -> list[dict]:
+    if not settings.jooble_api_key:
+        logger.warning("JOOBLE_API_KEY not set - skipping Jooble")
+        return []
     terms = search_terms or DEFAULT_SEARCH_TERMS
     seen_ids = set()
     results = []
