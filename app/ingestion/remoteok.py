@@ -7,6 +7,7 @@ RemoteOK exposes a public JSON feed of all current listings (no key/auth needed)
 First element of the response is metadata (legal notice), skip it.
 Each job has a "tags" array which maps nicely onto our skill taxonomy.
 """
+import re
 from datetime import datetime
 
 import httpx
@@ -31,8 +32,8 @@ def fetch_all_jobs() -> list[dict]:
 
 
 def normalize_job(raw: dict) -> dict:
-    tags = raw.get("tags", [])
-    jd_text = raw.get("description", "") + "\n\nTags: " + ", ".join(tags)
+    tags = raw.get("tags") or []
+    jd_text = (raw.get("description") or "") + "\n\nTags: " + ", ".join(map(str, tags))
     return {
         "source": SourcePlatform.remoteok,
         "source_job_id": str(raw.get("id", "")),
@@ -63,15 +64,18 @@ RELEVANT_TAGS = {
 }
 
 
+# Whole-word title match - plain substring checks matched "ai" in "Retail" and
+# "ml" in "HTML", letting unrelated roles through.
+RELEVANT_TITLE_RE = re.compile(r"\b(python|ml|ai|llm|nlp|machine learning|data scien\w*)\b", re.IGNORECASE)
+
+
+def _is_relevant(raw: dict) -> bool:
+    tags = {str(t).lower() for t in raw.get("tags") or []}
+    return bool(tags & RELEVANT_TAGS) or bool(RELEVANT_TITLE_RE.search(raw.get("position") or ""))
+
+
 def fetch_jobs(filter_to_relevant: bool = True) -> list[dict]:
     raw_jobs = fetch_all_jobs()
-    normalized = [normalize_job(j) for j in raw_jobs]
-    if not filter_to_relevant:
-        return normalized
-    return [
-        j for j in normalized
-        if any(tag.lower() in RELEVANT_TAGS for tag in (j["jd_raw_text"].lower().split()))
-        or "python" in j["title"].lower()
-        or "ml" in j["title"].lower()
-        or "ai" in j["title"].lower()
-    ]
+    if filter_to_relevant:
+        raw_jobs = [j for j in raw_jobs if _is_relevant(j)]
+    return [normalize_job(j) for j in raw_jobs]
