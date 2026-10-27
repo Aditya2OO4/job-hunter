@@ -107,7 +107,12 @@ def run_applying_pass(db: Session, limit: int = 50) -> dict:
 
     results = {"auto_applied": 0, "awaiting_user_review": 0, "manual_needed": 0}
     for application in candidates:
-        updated = apply_to_job(db, application)
+        try:
+            updated = apply_to_job(db, application)
+        except Exception as e:
+            logger.exception(f"Apply failed for application {application.id}")
+            db.rollback()
+            updated = _mark_manual_needed(db, application.job_posting, application, f"Apply attempt crashed: {e}")
         results[updated.status.value] = results.get(updated.status.value, 0) + 1
 
     logger.info(f"Applying pass complete: {results}")

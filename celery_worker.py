@@ -67,10 +67,19 @@ def tailor_matched_jobs(limit: int = 50):
         tailored_count = 0
         for app_row in matched_apps:
             job = db.query(JobPosting).filter_by(id=app_row.job_posting_id).first()
-            if job:
-                result = tailor_for_job(db, job)
-                if result:
+            if not job:
+                continue
+            try:
+                if tailor_for_job(db, job):
                     tailored_count += 1
+            except Exception as e:
+                # Don't let one bad job (PDF/LLM/DB error) abort the whole batch,
+                # and take it out of 'matched' so it isn't retried every run.
+                logger.exception(f"Tailoring failed for job {job.id}")
+                db.rollback()
+                app_row.status = ApplicationStatus.manual_needed
+                app_row.status_detail = f"Tailoring failed: {e}"
+                db.commit()
         logger.info(f"tailor_matched_jobs: {tailored_count}/{len(matched_apps)} tailored")
         return {"tailored": tailored_count, "candidates": len(matched_apps)}
     finally:

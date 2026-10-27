@@ -69,6 +69,14 @@ def _extract_tech_violations(original: str, rewritten: str) -> list[str]:
     return violations
 
 
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _extract_number_violations(original: str, rewritten: str) -> list[str]:
+    """Returns numbers/metrics present in rewritten but not in original (e.g. an invented '40%')."""
+    return sorted(set(_NUMBER_RE.findall(rewritten)) - set(_NUMBER_RE.findall(original)))
+
+
 def rewrite_bullets(bullets: list[dict], jd_text: str) -> dict:
     """
     bullets: list of {"id": ..., "text": ...} dicts (already selected, factual)
@@ -120,9 +128,10 @@ def rewrite_bullets(bullets: list[dict], jd_text: str) -> dict:
     for bullet_id, original_text in bullets_by_id.items():
         candidate_text = rewritten_map.get(bullet_id, original_text)
         violations = _extract_tech_violations(original_text, candidate_text)
+        violations += _extract_number_violations(original_text, candidate_text)
         if violations:
             logger.warning(
-                f"Rejected rewrite for bullet {bullet_id} - fabricated tech: {violations}. "
+                f"Rejected rewrite for bullet {bullet_id} - fabricated tech/numbers: {violations}. "
                 f"Falling back to original text."
             )
             final[bullet_id] = original_text

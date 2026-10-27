@@ -7,7 +7,7 @@ a thin rule, professional summary up top, then skills/experience/projects/educat
 import os
 import uuid
 
-from jinja2 import Template
+from jinja2 import Environment, select_autoescape
 from xhtml2pdf import pisa
 
 from app.matching.scorer import load_resume_master
@@ -133,7 +133,9 @@ def generate_resume_pdf(selected_sections: dict, rewritten_map: dict, output_pat
     if not output_path:
         output_path = os.path.join(OUTPUT_DIR, f"resume_{uuid.uuid4().hex[:10]}.pdf")
 
-    template = Template(TEMPLATE)
+    # Autoescape: bullet text (LLM output) can contain '&' or '<', which would
+    # otherwise be parsed as markup and break or corrupt the PDF.
+    template = Environment(autoescape=select_autoescape(default_for_string=True)).from_string(TEMPLATE)
     html = template.render(
         candidate=master["candidate"],
         skills=master["skill_taxonomy"],
