@@ -7,6 +7,7 @@ import logging
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
+from app.core.config import settings
 from app.models.job import JobPosting, ApplicationStatus, Application
 
 logger = logging.getLogger(__name__)
@@ -28,9 +29,18 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
         .first()
     )
 
+    passes = (job.get("match_score") or 0) >= settings.min_match_score_to_tailor
+
     if existing:
         existing.match_score = job.get("match_score")
         existing.match_breakdown = job.get("match_breakdown", {})
+        # A job previously skipped may now pass (scoring logic / resume changed) -
+        # promote it so it actually gets tailored instead of staying skipped forever.
+        if passes:
+            for app_row in existing.applications:
+                if app_row.status == ApplicationStatus.skipped:
+                    app_row.status = ApplicationStatus.matched
+                    app_row.status_detail = None
         db.commit()
         return existing
 
@@ -44,8 +54,7 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
         location=job.get("location"),
         remote=job.get("remote", False),
         jd_raw_text=job["jd_raw_text"],
-        jd_skills_extracted=job.get("match_breakdown", {}).get("matched_skills", []) and
-                             {"matched_skills": job["match_breakdown"]["matched_skills"]} or {},
+        jd_skills_extracted={"matched_skills": job.get("match_breakdown", {}).get("matched_skills", [])},
         posted_at=job.get("posted_at"),
         match_score=job.get("match_score"),
         match_breakdown=job.get("match_breakdown", {}),
@@ -65,11 +74,11 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
 
     # Seed an Application row in "matched" or "skipped" state immediately,
     # so every job we ever see has a trackable status from the start.
-    status = ApplicationStatus.matched if job.get("match_score", 0) >= 0.5 else ApplicationStatus.skipped
+    status = ApplicationStatus.matched if passes else ApplicationStatus.skipped
     app_row = Application(
         job_posting_id=posting.id,
         status=status,
-        status_detail=None if status == ApplicationStatus.matched else "Below 50% match threshold",
+        status_detail=None if passes else f"Below {settings.min_match_score_to_tailor:.0%} match threshold",
     )
     db.add(app_row)
     db.commit()

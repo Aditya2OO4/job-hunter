@@ -11,6 +11,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.job import JobPosting, Application, ApplicationStatus, ApplyType, SourcePlatform
 from app.applying import api_submitters, browser_autofill
 from app.notify import email_notifier
@@ -34,6 +35,15 @@ def apply_to_job(db: Session, application: Application) -> Application:
         application.status_detail = "No tailored resume found - cannot apply"
         db.commit()
         return application
+
+    # Tailored (>= tailor threshold) but below the apply threshold: don't submit
+    # anything on the candidate's behalf, just send the link + tailored resume.
+    if (job.match_score or 0) < settings.min_match_score_to_apply:
+        detail = (
+            f"Match score {job.match_score:.0%} is below the auto-apply threshold "
+            f"({settings.min_match_score_to_apply:.0%}) - tailored resume ready at {resume_path}"
+        )
+        return _mark_manual_needed(db, job, application, detail)
 
     # --- Tier 1: API auto-submit (Greenhouse / Lever) ---
     if job.apply_type == ApplyType.api_submit:
@@ -60,6 +70,10 @@ def apply_to_job(db: Session, application: Application) -> Application:
         return application
 
     # --- Tier 3: Nothing automatable, just notify with link ---
+    return _mark_manual_needed(db, job, application, detail)
+
+
+def _mark_manual_needed(db: Session, job: JobPosting, application: Application, detail: str) -> Application:
     application.status = ApplicationStatus.manual_needed
     application.status_detail = detail
     application.notified_at = datetime.utcnow()

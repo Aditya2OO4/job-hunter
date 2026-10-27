@@ -8,6 +8,7 @@ import logging
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.job import JobPosting, ResumeVersion, Application, ApplicationStatus
 from app.tailoring.bullet_selector import select_bullets_for_job
 from app.tailoring.llm_rewriter import rewrite_bullets
@@ -17,8 +18,9 @@ logger = logging.getLogger(__name__)
 
 
 def tailor_for_job(db: Session, job: JobPosting) -> ResumeVersion | None:
-    if job.match_score is None or job.match_score < 0.5:
-        logger.info(f"Skipping tailoring for {job.id} - below 50% threshold ({job.match_score})")
+    threshold = settings.min_match_score_to_tailor
+    if job.match_score is None or job.match_score < threshold:
+        logger.info(f"Skipping tailoring for {job.id} - below {threshold:.0%} threshold ({job.match_score})")
         return None
 
     matched_skills = (job.match_breakdown or {}).get("matched_skills", [])

@@ -4,6 +4,7 @@ This is what the Celery beat schedule will call periodically.
 """
 import logging
 
+from app.core.config import settings
 from app.ingestion import adzuna, remoteok, jooble, url_resolver
 from app.matching.scorer import score_job
 
@@ -54,6 +55,9 @@ def run_pipeline() -> list[dict]:
         job["match_breakdown"] = scoring
         scored_jobs.append(job)
 
-    passing = [j for j in scored_jobs if j["match_score"] >= 0.5]
-    logger.info(f"Pipeline run: {len(raw_jobs)} pulled, {len(passing)} passed 50% threshold")
+    passing = [j for j in scored_jobs if j["match_breakdown"]["passes_threshold"]]
+    logger.info(
+        f"Pipeline run: {len(raw_jobs)} pulled, {len(passing)} passed "
+        f"{settings.min_match_score_to_tailor:.0%} threshold"
+    )
     return scored_jobs
