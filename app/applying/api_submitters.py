@@ -3,13 +3,15 @@ API-based application submission for ATS platforms that support it.
 
 Greenhouse and Lever both expose endpoints that accept actual application
 submissions (resume file + basic candidate info), not just job browsing.
-This is the ApplyType.api_submit path - the only fully автоматic path with
+This is the ApplyType.api_submit path - the only fully automatic path with
 no human click required.
 """
 import logging
+import os
 
 import httpx
 
+from app.core.config import settings
 from app.matching.scorer import load_resume_master
 
 logger = logging.getLogger(__name__)
@@ -30,10 +32,11 @@ def submit_greenhouse(company_slug: str, job_id: str, resume_pdf_path: str) -> t
 
     try:
         with open(resume_pdf_path, "rb") as f:
-            files = {"resume": (resume_pdf_path.split("/")[-1], f, "application/pdf")}
+            files = {"resume": (os.path.basename(resume_pdf_path), f, "application/pdf")}
             data = {
                 "first_name": candidate["name"].split()[0],
                 "last_name": " ".join(candidate["name"].split()[1:]),
+                "email": candidate.get("email") or settings.notify_email_to,
                 "phone": candidate["phone"],
             }
             resp = httpx.post(url, data=data, files=files, timeout=20)
@@ -58,9 +61,10 @@ def submit_lever(company_slug: str, posting_id: str, resume_pdf_path: str) -> tu
 
     try:
         with open(resume_pdf_path, "rb") as f:
-            files = {"resume": (resume_pdf_path.split("/")[-1], f, "application/pdf")}
+            files = {"resume": (os.path.basename(resume_pdf_path), f, "application/pdf")}
             data = {
                 "name": candidate["name"],
+                "email": candidate.get("email") or settings.notify_email_to,
                 "phone": candidate["phone"],
             }
             resp = httpx.post(url, data=data, files=files, timeout=20)

@@ -22,31 +22,39 @@ LEVER_PATTERNS = [
 ]
 
 
+def parse_ats_url(apply_url: str) -> tuple[SourcePlatform, str, str] | None:
+    """Returns (platform, company_slug, job_id) if apply_url is a Greenhouse/Lever page, else None."""
+    if not apply_url:
+        return None
+    for pattern in GREENHOUSE_PATTERNS:
+        m = re.search(pattern, apply_url)
+        if m:
+            return SourcePlatform.greenhouse, m.group(1), m.group(2)
+    for pattern in LEVER_PATTERNS:
+        m = re.search(pattern, apply_url)
+        if m:
+            return SourcePlatform.lever, m.group(1), m.group(2)
+    return None
+
+
 def resolve(apply_url: str) -> dict | None:
     """
     If apply_url matches a known ATS pattern, fetch the canonical structured
     posting and return an upgraded job dict (with api_submit apply_type).
     Returns None if no match - caller should keep the original link_only job.
     """
-    if not apply_url:
+    parsed = parse_ats_url(apply_url)
+    if not parsed:
         return None
 
-    for pattern in GREENHOUSE_PATTERNS:
-        m = re.search(pattern, apply_url)
-        if m:
-            slug, job_id = m.group(1), m.group(2)
-            jobs = greenhouse.fetch_company_jobs(slug)
-            for raw in jobs:
-                if str(raw.get("id")) == job_id:
-                    return greenhouse.normalize_job(slug, raw)
+    platform, slug, job_id = parsed
+    if platform == SourcePlatform.greenhouse:
+        for raw in greenhouse.fetch_company_jobs(slug):
+            if str(raw.get("id")) == job_id:
+                return greenhouse.normalize_job(slug, raw)
+        return None
 
-    for pattern in LEVER_PATTERNS:
-        m = re.search(pattern, apply_url)
-        if m:
-            slug, posting_id = m.group(1), m.group(2)
-            return lever.fetch_single_posting(slug, posting_id)
-
-    return None
+    return lever.fetch_single_posting(slug, job_id)
 
 
 def upgrade_job_if_possible(job: dict) -> dict:

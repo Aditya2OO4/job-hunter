@@ -71,6 +71,14 @@ Greenhouse/Lever API submission targets the *baseline* required fields
 questions - if a submission is rejected for that reason, the orchestrator
 automatically falls back to the autofill tier rather than failing silently.
 
+Caveat: both the Greenhouse Job Board API and the Lever postings API require
+the *employer's* API key to accept a POST application, so unauthenticated
+submissions from this tool will usually be rejected and fall through to the
+autofill tier. Treat Tier 1 as best-effort.
+
+The email used on applications is `candidate.email` in `resume_master.json`
+if set, otherwise `NOTIFY_EMAIL_TO`.
+
 ## Files of note
 
 - `resume_master.json` - your single source of truth for all resume content.

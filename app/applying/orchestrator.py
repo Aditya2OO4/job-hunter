@@ -6,7 +6,6 @@ gracefully and ALWAYS notifying Aditya by email when his manual click is needed
 by any reason notify me, I will click submit myself".
 """
 import logging
-import re
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -14,12 +13,10 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.job import JobPosting, Application, ApplicationStatus, ApplyType, SourcePlatform
 from app.applying import api_submitters, browser_autofill
+from app.ingestion.url_resolver import parse_ats_url
 from app.notify import email_notifier
 
 logger = logging.getLogger(__name__)
-
-GREENHOUSE_URL_RE = r"boards\.greenhouse\.io/([a-zA-Z0-9\-]+)/jobs/(\d+)"
-LEVER_URL_RE = r"jobs\.lever\.co/([a-zA-Z0-9\-]+)/([a-zA-Z0-9\-]+)"
 
 
 def apply_to_job(db: Session, application: Application) -> Application:
@@ -83,19 +80,17 @@ def _mark_manual_needed(db: Session, job: JobPosting, application: Application, 
 
 
 def _attempt_api_submit(job: JobPosting, resume_path: str) -> tuple[bool, str]:
-    if job.source == SourcePlatform.greenhouse:
-        m = re.search(GREENHOUSE_URL_RE, job.apply_url)
-        if m:
-            return api_submitters.submit_greenhouse(m.group(1), m.group(2), resume_path)
-        return False, "Could not parse Greenhouse company/job id from apply_url"
+    # Dispatch on the apply_url rather than job.source: most api_submit jobs are
+    # aggregator results (source=adzuna/jooble/remoteok) that url_resolver
+    # upgraded because their link points at a Greenhouse/Lever page.
+    parsed = parse_ats_url(job.apply_url)
+    if not parsed:
+        return False, f"Could not parse an ATS company/job id from apply_url ({job.apply_url})"
 
-    if job.source == SourcePlatform.lever:
-        m = re.search(LEVER_URL_RE, job.apply_url)
-        if m:
-            return api_submitters.submit_lever(m.group(1), m.group(2), resume_path)
-        return False, "Could not parse Lever company/posting id from apply_url"
-
-    return False, f"No API submitter implemented for source={job.source}"
+    platform, slug, job_id = parsed
+    if platform == SourcePlatform.greenhouse:
+        return api_submitters.submit_greenhouse(slug, job_id, resume_path)
+    return api_submitters.submit_lever(slug, job_id, resume_path)
 
 
 def run_applying_pass(db: Session, limit: int = 50) -> dict:
