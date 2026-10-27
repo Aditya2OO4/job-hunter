@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+sqlalchemy>=2.0
+alembic
+psycopg2-binary
+celery
+redis
+pydantic-settings
+httpx
+beautifulsoup4
+playwright
+xhtml2pdf
+jinja2
+groq
+python-dotenv
+scikit-learn

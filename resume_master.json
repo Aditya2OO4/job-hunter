@@ -1,0 +1,169 @@
+{
+  "candidate": {
+    "name": "Aditya Sunil Nalla",
+    "phone": "+91 7058326485",
+    "github": "https://github.com/Aditya2OO4",
+    "linkedin": "LinkedIn",
+    "education": {
+      "degree": "B.E. in Computer Science",
+      "institution": "Zeal College of Engineering and Research, Pune",
+      "cgpa": "7.25 (Till 6th Semester)",
+      "expected_graduation": 2026
+    }
+  },
+
+  "professional_summary": "AI/ML engineer focused on building LLM-powered systems, including retrieval-augmented generation and multi-agent architectures. Interested in designing intelligent systems with memory, reasoning, and real-world impact with hands-on experience deploying NLP and generative AI applications end-to-end.",
+
+  "skill_taxonomy": {
+    "languages": ["Python", "SQL"],
+    "ai_ml": [
+      "Scikit-learn", "Neural Networks", "Transformers", "Fine-tuning (BERT)",
+      "LLMs", "RAG Pipelines", "LangChain", "ChromaDB", "Prompt Engineering",
+      "Multi-Agent Systems", "Vector Databases", "Embeddings",
+      "Logistic Regression", "Random Forest", "Gradient Boosting", "SVM",
+      "TF-IDF", "Sentiment Analysis", "Image Classification", "Computer Vision (OpenCV)"
+    ],
+    "llm_providers": ["OpenAI", "Google Gemini", "Groq", "Ollama (local models)", "Deepgram", "Cartesia"],
+    "backend": ["FastAPI", "Flask", "REST APIs", "JWT Auth", "Pydantic", "WebSockets", "Celery", "Redis"],
+    "data": ["Pandas", "NumPy", "Matplotlib"],
+    "databases": ["PostgreSQL", "MySQL", "SQLite", "SQLAlchemy 2.0", "Alembic"],
+    "deployment": ["Render", "Railway", "Git", "GitHub", "Docker (basic)"],
+    "voice_realtime": ["Twilio Media Streams", "WebSockets", "Streaming audio", "Async programming"],
+    "payments": ["Razorpay", "Signature Verification", "Subscription/credit systems"],
+    "excluded_explicit": ["frontend frameworks", "JavaScript", "C", "C++", "Java", "cybersecurity"]
+  },
+
+  "experience": [
+    {
+      "id": "intern_voiceforge",
+      "category": "internship",
+      "title": "AI/ML Intern \u2014 Voice AI Agent Platform (VoiceForge)",
+      "duration": "Apr 2026 \u2013 Present",
+      "tags": ["fastapi", "websockets", "twilio", "deepgram", "groq", "cartesia", "realtime", "voice-ai", "celery", "redis"],
+      "bullets": [
+        {"id": "vf1", "text": "Built a real-time Voice AI Agent platform (FastAPI WebSockets, Twilio Media Streams, Deepgram STT, Groq LLM, Cartesia TTS), reducing end-to-end response latency from 8\u20139s to a ~900ms time-to-first-audio target.", "tags": ["fastapi", "websockets", "voice-ai", "latency", "deepgram", "groq", "cartesia"]},
+        {"id": "vf2", "text": "Diagnosed and eliminated a sentence-buffering bottleneck and implemented persistent TTS WebSocket connections with streaming LLM-to-TTS overlap to minimize perceived latency.", "tags": ["websockets", "performance", "streaming", "tts"]},
+        {"id": "vf3", "text": "Designed a connection pre-warming architecture using Twilio's <Parameter> tag to begin STT connection setup during the call greeting phase, and tuned turn-detection thresholds for natural conversational flow.", "tags": ["twilio", "architecture", "voice-ai"]},
+        {"id": "vf4", "text": "Identified and fixed a barge-in scoping bug that silently disabled interruption handling, restoring real-time conversational interrupt support.", "tags": ["debugging", "realtime", "voice-ai"]},
+        {"id": "vf5", "text": "Implemented JWT-scoped backend APIs for workspace and phone number management with SQLAlchemy and PostgreSQL, deployed on Railway.", "tags": ["fastapi", "jwt", "postgresql", "deployment"]}
+      ]
+    },
+    {
+      "id": "intern_ats_resume_analyzer",
+      "category": "internship",
+      "title": "AI/ML Intern \u2014 Production ATS Resume Analyzer",
+      "duration": "Apr 2026 \u2013 Present",
+      "tags": ["fastapi", "celery", "redis", "postgresql", "nlp", "skill-taxonomy", "jd-matching"],
+      "bullets": [
+        {"id": "ats1", "text": "Built and maintained a production-grade ATS resume analyzer (Python, FastAPI, Celery, PostgreSQL, Redis, PyMuPDF) with separate deterministic scoring pipelines for Tech and Non-Tech resumes.", "tags": ["fastapi", "celery", "postgresql", "nlp"]},
+        {"id": "ats2", "text": "Diagnosed and fixed a cluster of scoring bugs in the Non-Tech pipeline and expanded the skill taxonomy across multiple technical domains to resolve vocabulary mismatches between resumes and job descriptions.", "tags": ["nlp", "skill-taxonomy", "jd-matching"]},
+        {"id": "ats3", "text": "Migrated the resume scoring pipeline to parallel task execution using Celery and Redis, improving throughput on batch resume processing.", "tags": ["celery", "redis", "performance"]},
+        {"id": "ats4", "text": "Benchmarked self-hosted Mistral 7B (via Ollama/Tailscale) against Groq-hosted inference for the scoring pipeline, validating Groq as the optimal latency/cost tradeoff for production use.", "tags": ["llm", "benchmarking", "groq", "ollama"]}
+      ]
+    },
+    {
+      "id": "intern_resume_builder",
+      "category": "internship",
+      "title": "AI/ML Intern \u2014 Resume Builder",
+      "duration": "Apr 2026 \u2013 Present",
+      "tags": ["fastapi", "react", "pdf-generation"],
+      "bullets": [
+        {"id": "rb1", "text": "Built a full-stack resume builder (FastAPI backend, React frontend, xhtml2pdf rendering) enabling structured resume creation and export.", "tags": ["fastapi", "pdf-generation"]},
+        {"id": "rb2", "text": "Resolved a series of compounding frontend and PDF rendering bugs affecting layout fidelity across export formats.", "tags": ["debugging", "pdf-generation"]}
+      ]
+    },
+    {
+      "id": "intern_easy_hunt",
+      "category": "internship",
+      "title": "AI/ML Intern \u2014 Easy Hunt (Legal Search Platform)",
+      "duration": "Apr 2026 \u2013 Present",
+      "tags": ["ocr", "semantic-search", "nlp", "multilingual"],
+      "bullets": [
+        {"id": "eh1", "text": "Contributed to Easy Hunt, an OCR-assisted legal/property record search platform supporting multi-language document processing (English, Hindi, Marathi) and semantic search over scanned records.", "tags": ["ocr", "semantic-search", "multilingual"]}
+      ]
+    },
+    {
+      "id": "intern_razorpay",
+      "category": "internship",
+      "title": "AI/ML Intern \u2014 Payments Integration",
+      "duration": "Apr 2026 \u2013 Present",
+      "tags": ["razorpay", "payments", "backend"],
+      "bullets": [
+        {"id": "rzp1", "text": "Implemented Razorpay payment integration including order creation, signature verification, and subscription/credit-based billing logic for a SaaS product.", "tags": ["razorpay", "payments", "backend"]}
+      ]
+    }
+  ],
+
+  "academic_projects": [
+    {
+      "id": "final_year_ai_journal",
+      "category": "final_year_project",
+      "title": "AI Journal (Pocket Journal) \u2014 Final Year Project",
+      "tags": ["flutter", "firebase", "nlp", "sentiment", "mobile"],
+      "github": null,
+      "bullets": [
+        {"id": "aj1", "text": "Built Pocket Journal, an AI-powered journaling Android app (Flutter, Firebase Auth, Firestore) with NLP-based mood detection and reflective AI feedback on journal entries.", "tags": ["flutter", "firebase", "nlp", "mobile"]}
+      ]
+    }
+  ],
+
+  "personal_projects": [
+    {
+      "id": "multi_agent_research",
+      "title": "Multi-Agent AI Research Assistant",
+      "github": "https://github.com/Aditya2OO4/multi-agent-research",
+      "tags": ["llm", "multi-agent", "gradio", "rate-limiting", "caching"],
+      "bullets": [
+        {"id": "mar1", "text": "Architected a 4-agent LLM workflow (Planner \u2192 Researcher \u2192 Verifier \u2192 Writer) for structured, citation-backed answer generation, reducing hallucinated outputs via a dedicated verification layer.", "tags": ["llm", "multi-agent", "hallucination-reduction"]},
+        {"id": "mar2", "text": "Built a rate-limit-aware LLM abstraction layer with response caching to maintain stability under API throttling conditions.", "tags": ["llm", "caching", "reliability"]},
+        {"id": "mar3", "text": "Developed an interactive Gradio UI enabling multi-step reasoning tasks that single-prompt models fail on.", "tags": ["gradio", "ui"]}
+      ]
+    },
+    {
+      "id": "ai_document_assistant_rag",
+      "title": "AI Document Assistant (RAG-Based Q&A System)",
+      "github": "https://github.com/Aditya2OO4/ai-document-assistant-rag",
+      "tags": ["rag", "chromadb", "gemini", "flask", "vector-search"],
+      "bullets": [
+        {"id": "rag1", "text": "Built a Retrieval-Augmented Generation pipeline using ChromaDB vector embeddings and the Gemini LLM for grounded, context-aware document Q&A, reducing hallucination by anchoring answers to retrieved chunks.", "tags": ["rag", "chromadb", "gemini"]},
+        {"id": "rag2", "text": "Optimized chunking strategy (chunk size and overlap tuning) to improve semantic retrieval accuracy across diverse document formats.", "tags": ["rag", "chunking", "optimization"]},
+        {"id": "rag3", "text": "Designed a Flask interface for document ingestion and querying, deployed on Render with sub-2s average query response time.", "tags": ["flask", "deployment", "performance"]}
+      ]
+    },
+    {
+      "id": "sentiment_analysis_api",
+      "title": "Sentiment Analysis API (BERT Fine-Tuning)",
+      "github": "https://github.com/Aditya2OO4/sentiment-analysis-api",
+      "tags": ["bert", "fine-tuning", "nlp", "fastapi", "classification"],
+      "bullets": [
+        {"id": "sa1", "text": "Fine-tuned bert-base-uncased on the IMDb dataset (50K reviews) for binary sentiment classification, achieving 91% test accuracy with structured train-test evaluation.", "tags": ["bert", "fine-tuning", "nlp"]},
+        {"id": "sa2", "text": "Designed confidence scoring in model outputs and exposed the trained model as a production-ready REST API via FastAPI for real-time inference.", "tags": ["fastapi", "deployment"]}
+      ]
+    },
+    {
+      "id": "cifar10_classification_api",
+      "title": "CIFAR-10 Image Classification API",
+      "github": "https://github.com/Aditya2OO4/cifar10-img-classification-api",
+      "tags": ["computer-vision", "image-classification", "neural-networks", "fastapi"],
+      "bullets": [
+        {"id": "cf1", "text": "Built and trained a neural network image classifier on the CIFAR-10 dataset and exposed it as a REST API for real-time image classification inference.", "tags": ["computer-vision", "fastapi", "neural-networks"]}
+      ]
+    },
+    {
+      "id": "email_webcam_detection",
+      "title": "Webcam Motion Detection with Email Alerts",
+      "github": "https://github.com/Aditya2OO4/email-webcam-detection",
+      "tags": ["opencv", "computer-vision", "automation"],
+      "bullets": [
+        {"id": "ewd1", "text": "Built an OpenCV-based motion detection system that captures webcam frames and triggers automated email alerts on detected motion events.", "tags": ["opencv", "computer-vision", "automation"]}
+      ]
+    }
+  ],
+
+  "tailoring_rules": {
+    "max_bullets_per_section": 3,
+    "selection_strategy": "skill-overlap-first, then LLM rewrite for JD keyword alignment",
+    "never_fabricate": true,
+    "exclude_skills": ["JavaScript", "React (as a personal skill claim)", "C", "C++", "Java", "frontend frameworks", "cybersecurity"]
+  }
+}

@@ -1,0 +1,66 @@
+"""
+Jooble ingestion.
+
+Jooble is a job search aggregator with a free API (signup at https://jooble.org/api/about).
+POST-based keyword search, returns aggregated listings from many underlying boards
+including company ATS pages (Greenhouse/Lever/Workable often show up in results).
+
+Docs: https://jooble.org/api/about
+"""
+from datetime import datetime
+
+import httpx
+
+from app.core.config import settings
+from app.models.job import SourcePlatform, ApplyType
+from app.ingestion.adzuna import DEFAULT_SEARCH_TERMS
+
+JOOBLE_URL_TEMPLATE = "https://jooble.org/api/{key}"
+
+
+def search_jobs(query: str, location: str = "India", page: int = 1) -> list[dict]:
+    url = JOOBLE_URL_TEMPLATE.format(key=settings.jooble_api_key)
+    payload = {"keywords": query, "location": location, "page": str(page)}
+    resp = httpx.post(url, json=payload, timeout=10)
+    if resp.status_code != 200:
+        return []
+    return resp.json().get("jobs", [])
+
+
+def normalize_job(raw: dict) -> dict:
+    # Jooble doesn't give a stable numeric id consistently - derive one from the link
+    job_id = raw.get("id") or raw.get("link", "")
+    return {
+        "source": SourcePlatform.jooble,
+        "source_job_id": str(job_id),
+        "apply_url": raw.get("link", ""),
+        "apply_type": ApplyType.link_only,
+        "title": raw.get("title", ""),
+        "company": raw.get("company", "Unknown"),
+        "location": raw.get("location", ""),
+        "remote": "remote" in (raw.get("location") or "").lower() or "remote" in (raw.get("title") or "").lower(),
+        "jd_raw_text": raw.get("snippet", ""),
+        "posted_at": _parse_date(raw.get("updated")),
+    }
+
+
+def _parse_date(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def fetch_jobs(search_terms: list[str] | None = None, location: str = "India") -> list[dict]:
+    terms = search_terms or DEFAULT_SEARCH_TERMS
+    seen_ids = set()
+    results = []
+    for term in terms:
+        for raw in search_jobs(term, location=location):
+            job = normalize_job(raw)
+            if job["source_job_id"] and job["source_job_id"] not in seen_ids:
+                seen_ids.add(job["source_job_id"])
+                results.append(job)
+    return results

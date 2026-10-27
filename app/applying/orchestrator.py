@@ -1,0 +1,105 @@
+"""
+Applying orchestrator: given a tailored job (ResumeVersion already generated),
+attempts the appropriate application strategy based on ApplyType, falling back
+gracefully and ALWAYS notifying Aditya by email when his manual click is needed
+- per his explicit instruction: "apply wherever possible, if you cannot submit
+by any reason notify me, I will click submit myself".
+"""
+import logging
+import re
+from datetime import datetime
+
+from sqlalchemy.orm import Session
+
+from app.models.job import JobPosting, Application, ApplicationStatus, ApplyType, SourcePlatform
+from app.applying import api_submitters, browser_autofill
+from app.notify import email_notifier
+
+logger = logging.getLogger(__name__)
+
+GREENHOUSE_URL_RE = r"boards\.greenhouse\.io/([a-zA-Z0-9\-]+)/jobs/(\d+)"
+LEVER_URL_RE = r"jobs\.lever\.co/([a-zA-Z0-9\-]+)/([a-zA-Z0-9\-]+)"
+
+
+def apply_to_job(db: Session, application: Application) -> Application:
+    job = application.job_posting
+    resume_path = None
+    if application.resume_version_id:
+        from app.models.job import ResumeVersion
+        rv = db.query(ResumeVersion).filter_by(id=application.resume_version_id).first()
+        resume_path = rv.pdf_path if rv else None
+
+    if not resume_path:
+        application.status = ApplicationStatus.manual_needed
+        application.status_detail = "No tailored resume found - cannot apply"
+        db.commit()
+        return application
+
+    # --- Tier 1: API auto-submit (Greenhouse / Lever) ---
+    if job.apply_type == ApplyType.api_submit:
+        success, detail = _attempt_api_submit(job, resume_path)
+        if success:
+            application.status = ApplicationStatus.auto_applied
+            application.status_detail = detail
+            application.applied_at = datetime.utcnow()
+            db.commit()
+            email_notifier.notify_auto_applied(job, application)
+            return application
+        else:
+            logger.info(f"API submit failed for job {job.id}, falling back to autofill: {detail}")
+            # fall through to Tier 2
+
+    # --- Tier 2: Browser autofill, human clicks submit ---
+    success, detail = browser_autofill.autofill_application(job.apply_url, resume_path)
+    if success:
+        application.status = ApplicationStatus.awaiting_user_review
+        application.status_detail = detail
+        application.notified_at = datetime.utcnow()
+        db.commit()
+        email_notifier.notify_manual_action_needed(job, application, detail)
+        return application
+
+    # --- Tier 3: Nothing automatable, just notify with link ---
+    application.status = ApplicationStatus.manual_needed
+    application.status_detail = detail
+    application.notified_at = datetime.utcnow()
+    db.commit()
+    email_notifier.notify_manual_action_needed(job, application, detail)
+    return application
+
+
+def _attempt_api_submit(job: JobPosting, resume_path: str) -> tuple[bool, str]:
+    if job.source == SourcePlatform.greenhouse:
+        m = re.search(GREENHOUSE_URL_RE, job.apply_url)
+        if m:
+            return api_submitters.submit_greenhouse(m.group(1), m.group(2), resume_path)
+        return False, "Could not parse Greenhouse company/job id from apply_url"
+
+    if job.source == SourcePlatform.lever:
+        m = re.search(LEVER_URL_RE, job.apply_url)
+        if m:
+            return api_submitters.submit_lever(m.group(1), m.group(2), resume_path)
+        return False, "Could not parse Lever company/posting id from apply_url"
+
+    return False, f"No API submitter implemented for source={job.source}"
+
+
+def run_applying_pass(db: Session, limit: int = 50) -> dict:
+    """
+    Pulls all Applications in 'tailored' status (resume ready, not yet attempted)
+    and runs apply_to_job on each. Called by the Celery task.
+    """
+    candidates = (
+        db.query(Application)
+        .filter(Application.status == ApplicationStatus.tailored)
+        .limit(limit)
+        .all()
+    )
+
+    results = {"auto_applied": 0, "awaiting_user_review": 0, "manual_needed": 0}
+    for application in candidates:
+        updated = apply_to_job(db, application)
+        results[updated.status.value] = results.get(updated.status.value, 0) + 1
+
+    logger.info(f"Applying pass complete: {results}")
+    return results
