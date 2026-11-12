@@ -12,9 +12,13 @@ a dumb link.
 """
 from datetime import datetime
 
+import logging
+
 import httpx
 
 from app.models.job import SourcePlatform, ApplyType
+
+logger = logging.getLogger(__name__)
 
 LEVER_BASE = "https://api.lever.co/v0/postings"
 
@@ -23,6 +27,7 @@ def fetch_company_jobs(company_slug: str) -> list[dict]:
     url = f"{LEVER_BASE}/{company_slug}?mode=json"
     resp = httpx.get(url, timeout=15)
     if resp.status_code != 200:
+        logger.warning(f"Lever board '{company_slug}' returned HTTP {resp.status_code}")
         return []
     return resp.json()
 

@@ -8,10 +8,30 @@ or Lever underneath - which DO support programmatic application submission.
 Detecting this lets us upgrade more jobs from "notify me" to "auto-apply"
 without Aditya ever having to maintain a company list himself.
 """
+import logging
 import re
 
 from app.models.job import SourcePlatform, ApplyType
 from app.ingestion import greenhouse, lever
+
+logger = logging.getLogger(__name__)
+
+# A company board is the same for every job on it, so fetch each board once per
+# pipeline run instead of once per aggregator result (that was the slow part).
+_board_cache: dict[tuple[str, str], list[dict]] = {}
+
+
+def clear_cache() -> None:
+    _board_cache.clear()
+
+
+def _cached_board(platform: SourcePlatform, slug: str) -> list[dict]:
+    key = (platform.value, slug)
+    if key not in _board_cache:
+        fetch = greenhouse.fetch_company_jobs if platform == SourcePlatform.greenhouse else lever.fetch_company_jobs
+        _board_cache[key] = fetch(slug)
+    return _board_cache[key]
+
 
 GREENHOUSE_PATTERNS = [
     r"boards\.greenhouse\.io/([a-zA-Z0-9\-]+)/jobs/(\d+)",
@@ -49,12 +69,15 @@ def resolve(apply_url: str) -> dict | None:
 
     platform, slug, job_id = parsed
     if platform == SourcePlatform.greenhouse:
-        for raw in greenhouse.fetch_company_jobs(slug):
+        for raw in _cached_board(platform, slug):
             if str(raw.get("id")) == job_id:
                 return greenhouse.normalize_job(slug, raw)
         return None
 
-    return lever.fetch_single_posting(slug, job_id)
+    for raw in _cached_board(platform, slug):
+        if raw.get("id") == job_id:
+            return lever.normalize_job(slug, raw)
+    return None
 
 
 def upgrade_job_if_possible(job: dict) -> dict:
@@ -64,7 +87,12 @@ def upgrade_job_if_possible(job: dict) -> dict:
     and jd_raw_text while preserving the original source/source_job_id for
     dedup purposes (so we don't create a duplicate JobPosting row).
     """
-    resolved = resolve(job.get("apply_url", ""))
+    try:
+        resolved = resolve(job.get("apply_url", ""))
+    except Exception as e:
+        # One flaky ATS board must not abort the whole ingestion run.
+        logger.warning(f"ATS resolution failed for {job.get('apply_url')}: {e}")
+        return job
     if not resolved:
         return job
 

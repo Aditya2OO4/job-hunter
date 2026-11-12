@@ -16,9 +16,13 @@ Greenhouse also supports application submission via:
 from datetime import datetime
 from typing import Iterable
 
+import logging
+
 import httpx
 
 from app.models.job import SourcePlatform, ApplyType
+
+logger = logging.getLogger(__name__)
 
 GREENHOUSE_BASE = "https://boards-api.greenhouse.io/v1/boards"
 
@@ -28,6 +32,7 @@ def fetch_company_jobs(company_slug: str) -> list[dict]:
     url = f"{GREENHOUSE_BASE}/{company_slug}/jobs?content=true"
     resp = httpx.get(url, timeout=15)
     if resp.status_code != 200:
+        logger.warning(f"Greenhouse board '{company_slug}' returned HTTP {resp.status_code}")
         return []
     data = resp.json()
     return data.get("jobs", [])

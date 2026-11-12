@@ -45,6 +45,8 @@ def search_jobs(query: str, country: str = "in", page: int = 1, results_per_page
     }
     resp = httpx.get(url, params=params, timeout=15)
     if resp.status_code != 200:
+        # 401/403 = bad credentials, 429 = rate limited - both must be visible, not look like "no jobs".
+        logger.warning(f"Adzuna '{query}' page {page} returned HTTP {resp.status_code}: {resp.text[:200]}")
         return []
     return resp.json().get("results", [])
 
@@ -75,7 +77,7 @@ def _parse_date(value: str | None) -> datetime | None:
         return None
 
 
-def fetch_jobs(search_terms: list[str] | None = None, country: str = "in") -> list[dict]:
+def fetch_jobs(search_terms: list[str] | None = None, country: str = "in", pages: int = 2) -> list[dict]:
     """Pull + normalize jobs across all default (or given) search terms, deduped by source_job_id."""
     if not settings.adzuna_app_id or not settings.adzuna_app_key:
         logger.warning("ADZUNA_APP_ID/ADZUNA_APP_KEY not set - skipping Adzuna")
@@ -84,9 +86,18 @@ def fetch_jobs(search_terms: list[str] | None = None, country: str = "in") -> li
     seen_ids = set()
     results = []
     for term in terms:
-        for raw in search_jobs(term, country=country):
-            job = normalize_job(raw)
-            if job["source_job_id"] and job["source_job_id"] not in seen_ids:
-                seen_ids.add(job["source_job_id"])
-                results.append(job)
+        for page in range(1, pages + 1):
+            try:
+                page_results = search_jobs(term, country=country, page=page)
+            except Exception as e:
+                logger.warning(f"Adzuna '{term}' page {page} failed: {e}")
+                break  # skip this term only; the other terms still run
+            if not page_results:
+                break
+            for raw in page_results:
+                job = normalize_job(raw)
+                if job["source_job_id"] and job["source_job_id"] not in seen_ids:
+                    seen_ids.add(job["source_job_id"])
+                    results.append(job)
+    logger.info(f"Adzuna: {len(results)} unique jobs across {len(terms)} terms")
     return results

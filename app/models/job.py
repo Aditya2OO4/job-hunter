@@ -70,6 +70,10 @@ class JobPosting(Base):
     jd_raw_text: Mapped[str] = mapped_column(Text, nullable=False)
     jd_skills_extracted: Mapped[dict] = mapped_column(JSON, default=dict)  # extracted skill taxonomy hits
 
+    # Normalized company|title, shared by the same role seen via different sources
+    # (see app/ingestion/dedup.py). Indexed so cross-source lookups stay cheap.
+    dedup_key: Mapped[str] = mapped_column(String, nullable=True, index=True)
+
     posted_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

@@ -11,10 +11,14 @@ import os
 
 import httpx
 
-from app.core.config import settings
-from app.matching.scorer import load_resume_master
+from app.applying.candidate import get_candidate
 
 logger = logging.getLogger(__name__)
+
+
+# NOTE: both endpoints need the employer's API key to accept a POST, so they
+# normally return 401/403. They are only attempted when settings.enable_api_submit
+# is on (see applying/orchestrator.py); the default path is browser autofill.
 
 
 def submit_greenhouse(company_slug: str, job_id: str, resume_pdf_path: str) -> tuple[bool, str]:
@@ -25,8 +29,7 @@ def submit_greenhouse(company_slug: str, job_id: str, resume_pdf_path: str) -> t
     extra mandatory custom questions will fail and should fall back to
     autofill_review automatically (caller handles this).
     """
-    master = load_resume_master()
-    candidate = master["candidate"]
+    candidate = get_candidate()
 
     url = f"https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs/{job_id}"
 
@@ -34,10 +37,10 @@ def submit_greenhouse(company_slug: str, job_id: str, resume_pdf_path: str) -> t
         with open(resume_pdf_path, "rb") as f:
             files = {"resume": (os.path.basename(resume_pdf_path), f, "application/pdf")}
             data = {
-                "first_name": candidate["name"].split()[0],
-                "last_name": " ".join(candidate["name"].split()[1:]),
-                "email": candidate.get("email") or settings.notify_email_to,
-                "phone": candidate["phone"],
+                "first_name": candidate.first_name,
+                "last_name": candidate.last_name,
+                "email": candidate.email,
+                "phone": candidate.phone,
             }
             resp = httpx.post(url, data=data, files=files, timeout=20)
 
@@ -54,8 +57,7 @@ def submit_lever(company_slug: str, posting_id: str, resume_pdf_path: str) -> tu
     Same caveat as Greenhouse - custom required questions per-board can cause
     rejection; caller falls back to autofill_review on failure.
     """
-    master = load_resume_master()
-    candidate = master["candidate"]
+    candidate = get_candidate()
 
     url = f"https://api.lever.co/v0/postings/{company_slug}/{posting_id}/apply"
 
@@ -63,9 +65,9 @@ def submit_lever(company_slug: str, posting_id: str, resume_pdf_path: str) -> tu
         with open(resume_pdf_path, "rb") as f:
             files = {"resume": (os.path.basename(resume_pdf_path), f, "application/pdf")}
             data = {
-                "name": candidate["name"],
-                "email": candidate.get("email") or settings.notify_email_to,
-                "phone": candidate["phone"],
+                "name": candidate.full_name,
+                "email": candidate.email,
+                "phone": candidate.phone,
             }
             resp = httpx.post(url, data=data, files=files, timeout=20)
 

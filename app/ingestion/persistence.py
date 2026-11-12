@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
+from app.ingestion.dedup import make_dedup_key
 from app.models.job import JobPosting, ApplicationStatus, Application
 
 logger = logging.getLogger(__name__)
@@ -21,15 +22,31 @@ def _to_naive_utc(value: datetime | None) -> datetime | None:
     return value
 
 
-def upsert_job(db: Session, job: dict) -> JobPosting | None:
+def _skip_detail(job: dict) -> str:
+    return job.get("skip_reason") or f"Below {settings.min_match_score_to_tailor:.0%} match threshold"
+
+
+def _passes(job: dict) -> bool:
+    # run_pipeline sets "passes" (score AND fit filters); fall back to score alone
+    # for callers that persist hand-built dicts.
+    if "passes" in job:
+        return bool(job["passes"])
+    return (job.get("match_score") or 0) >= settings.min_match_score_to_tailor
+
+
+def upsert_job(db: Session, job: dict) -> tuple[JobPosting | None, str]:
     """
-    Insert a new JobPosting if it doesn't already exist (by source + source_job_id).
-    If it exists, refresh the match_score/breakdown (JD or scoring logic may have
-    changed) but never duplicate the row. Returns the JobPosting, or None if the
-    job dict was malformed.
+    Insert a new JobPosting unless it already exists, either under the same
+    (source, source_job_id) or - via dedup_key - as the same company+title seen
+    through another source (so one role is never applied to twice).
+
+    Returns (posting, outcome) where outcome is one of
+    "new", "updated", "duplicate", "invalid".
     """
     if not job.get("source_job_id"):
-        return None
+        return None, "invalid"
+
+    passes = _passes(job)
 
     existing = (
         db.query(JobPosting)
@@ -37,20 +54,32 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
         .first()
     )
 
-    passes = (job.get("match_score") or 0) >= settings.min_match_score_to_tailor
-
     if existing:
         existing.match_score = job.get("match_score")
         existing.match_breakdown = job.get("match_breakdown", {})
-        # A job previously skipped may now pass (scoring logic / resume changed) -
-        # promote it so it actually gets tailored instead of staying skipped forever.
-        if passes:
-            for app_row in existing.applications:
-                if app_row.status == ApplicationStatus.skipped:
-                    app_row.status = ApplicationStatus.matched
-                    app_row.status_detail = None
+        if existing.dedup_key is None:
+            existing.dedup_key = make_dedup_key(existing.company, existing.title)
+        for app_row in existing.applications:
+            # Re-sync only rows that haven't been acted on yet. A job previously
+            # skipped may now pass (scoring/resume/filters changed) and vice versa;
+            # anything already tailored/applied is left alone.
+            if passes and app_row.status == ApplicationStatus.skipped:
+                app_row.status = ApplicationStatus.matched
+                app_row.status_detail = None
+            elif not passes and app_row.status == ApplicationStatus.matched:
+                app_row.status = ApplicationStatus.skipped
+                app_row.status_detail = _skip_detail(job)
         db.commit()
-        return existing
+        return existing, "updated"
+
+    dedup_key = make_dedup_key(job.get("company", ""), job.get("title", ""))
+    if dedup_key:
+        twin = db.query(JobPosting).filter_by(dedup_key=dedup_key).first()
+        if twin:
+            logger.info(
+                f"Duplicate of existing job {twin.id} ({job['source'].value}:{job['source_job_id']}) - not re-inserting"
+            )
+            return twin, "duplicate"
 
     posting = JobPosting(
         source=job["source"],
@@ -63,6 +92,7 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
         remote=job.get("remote", False),
         jd_raw_text=job["jd_raw_text"],
         jd_skills_extracted={"matched_skills": job.get("match_breakdown", {}).get("matched_skills", [])},
+        dedup_key=dedup_key,
         posted_at=_to_naive_utc(job.get("posted_at")),
         match_score=job.get("match_score"),
         match_breakdown=job.get("match_breakdown", {}),
@@ -73,34 +103,43 @@ def upsert_job(db: Session, job: dict) -> JobPosting | None:
         db.refresh(posting)
     except IntegrityError:
         db.rollback()
-        # Race: another worker inserted it first - fetch and return that instead
-        return (
+        # Race: another worker inserted it first - fetch and return that instead.
+        # If nothing is there, the error was something else (e.g. a NOT NULL
+        # violation) and must surface rather than be counted as a duplicate.
+        winner = (
             db.query(JobPosting)
             .filter_by(source=job["source"], source_job_id=job["source_job_id"])
             .first()
         )
+        if winner is None:
+            raise
+        return winner, "duplicate"
 
     # Seed an Application row in "matched" or "skipped" state immediately,
     # so every job we ever see has a trackable status from the start.
-    status = ApplicationStatus.matched if passes else ApplicationStatus.skipped
     app_row = Application(
         job_posting_id=posting.id,
-        status=status,
-        status_detail=None if passes else f"Below {settings.min_match_score_to_tailor:.0%} match threshold",
+        status=ApplicationStatus.matched if passes else ApplicationStatus.skipped,
+        status_detail=None if passes else _skip_detail(job),
     )
     db.add(app_row)
     db.commit()
 
-    return posting
+    return posting, "new"
 
 
 def persist_pipeline_results(db: Session, scored_jobs: list[dict]) -> dict:
     """Bulk-persist a full orchestrator run. Returns summary counts."""
-    inserted_or_updated = 0
+    counts = {"new": 0, "updated": 0, "duplicate": 0, "invalid": 0, "failed": 0}
     for job in scored_jobs:
-        result = upsert_job(db, job)
-        if result:
-            inserted_or_updated += 1
+        try:
+            _, outcome = upsert_job(db, job)
+        except Exception:
+            # One bad row (bad data, DB hiccup) must not discard the rest of the run.
+            logger.exception(f"Failed to persist job {job.get('source_job_id')}")
+            db.rollback()
+            outcome = "failed"
+        counts[outcome] += 1
 
-    logger.info(f"Persisted {inserted_or_updated}/{len(scored_jobs)} jobs")
-    return {"total_seen": len(scored_jobs), "persisted": inserted_or_updated}
+    logger.info(f"Persisted {len(scored_jobs)} jobs: {counts}")
+    return {"total_seen": len(scored_jobs), **counts}

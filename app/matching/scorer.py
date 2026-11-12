@@ -24,6 +24,9 @@ from app.core.config import settings
 
 SKILL_WEIGHT = 0.70
 TEXT_SIM_WEIGHT = 0.30
+FULL_JD_MIN_CHARS = 800
+SNIPPET_SKILL_TARGET = 4
+FULL_JD_SKILL_TARGET = 6
 
 
 @lru_cache(maxsize=1)
@@ -105,18 +108,25 @@ def extract_skill_hits(jd_text: str, known_skills: set[str]) -> dict:
 
 
 def text_similarity(jd_text: str, resume_bullets: list[str]) -> float:
-    """TF-IDF cosine similarity between JD text and the concatenated resume bullet corpus."""
+    """
+    TF-IDF cosine similarity between the JD and the concatenated resume bullet corpus.
+
+    IDF is fit on the JD plus each individual bullet. Fitting on just the two
+    documents (JD, resume) makes every shared term weigh the same, so IDF carried
+    no information; per-bullet documents let generic words be down-weighted.
+    """
     jd_clean = _strip_html(jd_text)
     resume_doc = " ".join(resume_bullets)
     if not jd_clean.strip() or not resume_doc.strip():
         return 0.0
     vectorizer = TfidfVectorizer(stop_words="english")
     try:
-        tfidf = vectorizer.fit_transform([jd_clean, resume_doc])
+        vectorizer.fit([jd_clean] + list(resume_bullets))
+        jd_vec = vectorizer.transform([jd_clean])
+        resume_vec = vectorizer.transform([resume_doc])
     except ValueError:
         return 0.0  # empty vocabulary after stopword removal
-    sim = cosine_similarity(tfidf[0:1], tfidf[1:2])[0][0]
-    return float(sim)
+    return float(cosine_similarity(jd_vec, resume_vec)[0][0])
 
 
 def score_job(jd_text: str) -> dict:
@@ -136,10 +146,13 @@ def score_job(jd_text: str) -> dict:
 
     skill_info = extract_skill_hits(jd_text, known_skills)
     skill_ratio = skill_info["match_count"] / max(skill_info["total_known_skills"], 1)
-    # Normalize skill_ratio - aggregators (Adzuna/Jooble) return short 2-3 sentence
-    # snippets, not full JDs, so matching even 4-5 skills is a strong signal.
-    # Full JDs (Greenhouse/Lever) will hit 8+ naturally and still cap at 1.0.
-    skill_ratio_scaled = min(skill_info["match_count"] / 4, 1.0)
+    # Normalize skill_ratio by JD length. Aggregators (Adzuna/Jooble) return short
+    # 2-3 sentence snippets, so 4 hits is a strong signal there; a full JD
+    # (Greenhouse/Lever) mentions skills far more often, so it needs more hits
+    # to earn the same score (otherwise 3 incidental mentions pass the gate).
+    full_jd = len(_strip_html(jd_text)) >= FULL_JD_MIN_CHARS
+    skill_target = FULL_JD_SKILL_TARGET if full_jd else SNIPPET_SKILL_TARGET
+    skill_ratio_scaled = min(skill_info["match_count"] / skill_target, 1.0)
 
     sim = text_similarity(jd_text, resume_bullets)
 

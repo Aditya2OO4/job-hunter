@@ -26,6 +26,7 @@ def search_jobs(query: str, location: str = "India", page: int = 1) -> list[dict
     payload = {"keywords": query, "location": location, "page": str(page)}
     resp = httpx.post(url, json=payload, timeout=10)
     if resp.status_code != 200:
+        logger.warning(f"Jooble '{query}' page {page} returned HTTP {resp.status_code}: {resp.text[:200]}")
         return []
     return resp.json().get("jobs", [])
 
@@ -56,7 +57,7 @@ def _parse_date(value: str | None) -> datetime | None:
         return None
 
 
-def fetch_jobs(search_terms: list[str] | None = None, location: str = "India") -> list[dict]:
+def fetch_jobs(search_terms: list[str] | None = None, location: str = "India", pages: int = 2) -> list[dict]:
     if not settings.jooble_api_key:
         logger.warning("JOOBLE_API_KEY not set - skipping Jooble")
         return []
@@ -64,9 +65,18 @@ def fetch_jobs(search_terms: list[str] | None = None, location: str = "India") -
     seen_ids = set()
     results = []
     for term in terms:
-        for raw in search_jobs(term, location=location):
-            job = normalize_job(raw)
-            if job["source_job_id"] and job["source_job_id"] not in seen_ids:
-                seen_ids.add(job["source_job_id"])
-                results.append(job)
+        for page in range(1, pages + 1):
+            try:
+                page_results = search_jobs(term, location=location, page=page)
+            except Exception as e:
+                logger.warning(f"Jooble '{term}' page {page} failed: {e}")
+                break  # skip this term only; the other terms still run
+            if not page_results:
+                break
+            for raw in page_results:
+                job = normalize_job(raw)
+                if job["source_job_id"] and job["source_job_id"] not in seen_ids:
+                    seen_ids.add(job["source_job_id"])
+                    results.append(job)
+    logger.info(f"Jooble: {len(results)} unique jobs across {len(terms)} terms")
     return results

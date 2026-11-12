@@ -10,6 +10,7 @@ import uuid
 from jinja2 import Environment, select_autoescape
 from xhtml2pdf import pisa
 
+from app.applying.candidate import get_candidate
 from app.matching.scorer import load_resume_master
 
 OUTPUT_DIR = "generated_resumes"
@@ -48,7 +49,7 @@ TEMPLATE = """
 <body>
   <div class="header">
     <p class="name">{{ candidate.name }}</p>
-    <p class="contact">{{ candidate.phone }} | {{ candidate.github }} | {{ candidate.linkedin }}</p>
+    <p class="contact">{{ contact_line }}</p>
   </div>
 
   {% if summary %}
@@ -120,6 +121,29 @@ DEFAULT_SUMMARY = (
 )
 
 
+# xhtml2pdf's built-in Helvetica only covers cp1252; anything else (e.g. the
+# arrows in "Planner -> Researcher") renders as a blank box in the resume.
+_GLYPH_FALLBACKS = {
+    "→": "->", "←": "<-", "⇒": "=>", "↔": "<->",
+    "≥": ">=", "≤": "<=", "≈": "~", "×": "x",
+    "‑": "-", "−": "-", " ": " ", "​": "",
+}
+
+
+def _pdf_safe(html: str) -> str:
+    out = []
+    for ch in html:
+        if ch in _GLYPH_FALLBACKS:
+            out.append(_GLYPH_FALLBACKS[ch])
+            continue
+        try:
+            ch.encode("cp1252")
+            out.append(ch)
+        except UnicodeEncodeError:
+            out.append("?")
+    return "".join(out)
+
+
 def generate_resume_pdf(selected_sections: dict, rewritten_map: dict, output_path: str | None = None) -> str:
     """
     selected_sections: output of bullet_selector.select_bullets_for_job()
@@ -136,8 +160,12 @@ def generate_resume_pdf(selected_sections: dict, rewritten_map: dict, output_pat
     # Autoescape: bullet text (LLM output) can contain '&' or '<', which would
     # otherwise be parsed as markup and break or corrupt the PDF.
     template = Environment(autoescape=select_autoescape(default_for_string=True)).from_string(TEMPLATE)
+    candidate = get_candidate()
+    # Email + only real URLs: a placeholder like linkedin="LinkedIn" must not end up on the resume.
+    contact_line = " | ".join(p for p in (candidate.email, candidate.phone, candidate.github, candidate.linkedin) if p)
     html = template.render(
         candidate=master["candidate"],
+        contact_line=contact_line,
         skills=master["skill_taxonomy"],
         summary=master.get("professional_summary", DEFAULT_SUMMARY),
         experience=selected_sections.get("experience", []),
@@ -147,7 +175,7 @@ def generate_resume_pdf(selected_sections: dict, rewritten_map: dict, output_pat
     )
 
     with open(output_path, "wb") as out_file:
-        result = pisa.CreatePDF(html, dest=out_file)
+        result = pisa.CreatePDF(_pdf_safe(html), dest=out_file)
 
     if result.err:
         raise RuntimeError(f"PDF generation failed with {result.err} error(s)")

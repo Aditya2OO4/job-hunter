@@ -7,12 +7,15 @@ RemoteOK exposes a public JSON feed of all current listings (no key/auth needed)
 First element of the response is metadata (legal notice), skip it.
 Each job has a "tags" array which maps nicely onto our skill taxonomy.
 """
+import logging
 import re
 from datetime import datetime
 
 import httpx
 
 from app.models.job import SourcePlatform, ApplyType
+
+logger = logging.getLogger(__name__)
 
 REMOTEOK_URL = "https://remoteok.com/api"
 
@@ -25,6 +28,7 @@ HEADERS = {
 def fetch_all_jobs() -> list[dict]:
     resp = httpx.get(REMOTEOK_URL, headers=HEADERS, timeout=15, follow_redirects=True)
     if resp.status_code != 200:
+        logger.warning(f"RemoteOK returned HTTP {resp.status_code}")
         return []
     data = resp.json()
     # First item is a legal/metadata blob, not a job

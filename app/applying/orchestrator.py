@@ -20,6 +20,13 @@ logger = logging.getLogger(__name__)
 
 
 def apply_to_job(db: Session, application: Application) -> Application:
+    # Re-read the row: if another run already handled it between our query and
+    # now, do nothing rather than apply twice.
+    db.refresh(application)
+    if application.status != ApplicationStatus.tailored:
+        logger.info(f"Application {application.id} is {application.status.value}, not tailored - skipping")
+        return application
+
     job = application.job_posting
     resume_path = None
     if application.resume_version_id:
@@ -40,10 +47,12 @@ def apply_to_job(db: Session, application: Application) -> Application:
             f"Match score {job.match_score:.0%} is below the auto-apply threshold "
             f"({settings.min_match_score_to_apply:.0%}) - tailored resume ready at {resume_path}"
         )
-        return _mark_manual_needed(db, job, application, detail)
+        return _mark_manual_needed(db, job, application, detail, resume_path)
 
     # --- Tier 1: API auto-submit (Greenhouse / Lever) ---
-    if job.apply_type == ApplyType.api_submit:
+    # Opt-in: these endpoints need the employer's API key, so unauthenticated
+    # attempts are rejected and just add a doomed request before autofill.
+    if settings.enable_api_submit and job.apply_type == ApplyType.api_submit:
         success, detail = _attempt_api_submit(job, resume_path)
         if success:
             application.status = ApplicationStatus.auto_applied
@@ -62,25 +71,29 @@ def apply_to_job(db: Session, application: Application) -> Application:
         application.status = ApplicationStatus.awaiting_user_review
         application.status_detail = detail
         db.commit()
-        _notify_manual(db, job, application, detail)
+        _notify_manual(db, job, application, detail, resume_path)
         return application
 
     # --- Tier 3: Nothing automatable, just notify with link ---
-    return _mark_manual_needed(db, job, application, detail)
+    return _mark_manual_needed(db, job, application, detail, resume_path)
 
 
-def _mark_manual_needed(db: Session, job: JobPosting, application: Application, detail: str) -> Application:
+def _mark_manual_needed(
+    db: Session, job: JobPosting, application: Application, detail: str, resume_path: str | None = None
+) -> Application:
     application.status = ApplicationStatus.manual_needed
     application.status_detail = detail
     db.commit()
-    _notify_manual(db, job, application, detail)
+    _notify_manual(db, job, application, detail, resume_path)
     return application
 
 
-def _notify_manual(db: Session, job: JobPosting, application: Application, detail: str) -> None:
+def _notify_manual(
+    db: Session, job: JobPosting, application: Application, detail: str, resume_path: str | None = None
+) -> None:
     # Only record notified_at if the email actually went out, so a broken SMTP
     # config is visible in the DB instead of looking like the user was told.
-    if email_notifier.notify_manual_action_needed(job, application, detail):
+    if email_notifier.notify_manual_action_needed(job, application, detail, resume_path):
         application.notified_at = datetime.utcnow()
         db.commit()
 
@@ -118,7 +131,9 @@ def run_applying_pass(db: Session, limit: int = 50) -> dict:
         except Exception as e:
             logger.exception(f"Apply failed for application {application.id}")
             db.rollback()
-            updated = _mark_manual_needed(db, application.job_posting, application, f"Apply attempt crashed: {e}")
+            updated = _mark_manual_needed(
+                db, application.job_posting, application, f"Apply attempt crashed: {e}"
+            )
         results[updated.status.value] = results.get(updated.status.value, 0) + 1
 
     logger.info(f"Applying pass complete: {results}")

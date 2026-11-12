@@ -7,7 +7,9 @@ basic SMTP auth by default, so if using an M365/Outlook account, an App Password
 or OAuth2 may be required instead of the regular account password).
 """
 import logging
+import os
 import smtplib
+from email.mime.application import MIMEApplication
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -17,7 +19,7 @@ from app.models.job import JobPosting, Application, ApplicationStatus
 logger = logging.getLogger(__name__)
 
 
-def _send_email(subject: str, body: str) -> bool:
+def _send_email(subject: str, body: str, attachment_path: str | None = None) -> bool:
     if not settings.smtp_username or not settings.notify_email_to:
         logger.warning("Email not configured (SMTP_USERNAME/NOTIFY_EMAIL_TO missing) - skipping notification")
         return False
@@ -27,6 +29,12 @@ def _send_email(subject: str, body: str) -> bool:
     msg["To"] = settings.notify_email_to
     msg["Subject"] = subject
     msg.attach(MIMEText(body, "plain"))
+
+    if attachment_path and os.path.isfile(attachment_path):
+        with open(attachment_path, "rb") as f:
+            part = MIMEApplication(f.read(), _subtype="pdf")
+        part.add_header("Content-Disposition", "attachment", filename=os.path.basename(attachment_path))
+        msg.attach(part)
 
     try:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as server:
@@ -39,7 +47,9 @@ def _send_email(subject: str, body: str) -> bool:
         return False
 
 
-def notify_manual_action_needed(job: JobPosting, application: Application, reason: str) -> bool:
+def notify_manual_action_needed(
+    job: JobPosting, application: Application, reason: str, resume_path: str | None = None
+) -> bool:
     subject = f"[Job Hunter] Action needed: {job.title} @ {job.company}"
     body = f"""A job application needs your attention.
 
@@ -52,10 +62,19 @@ Apply link: {job.apply_url}
 Status: {application.status.value}
 Reason: {reason}
 
-{"The form has been autofilled where possible - just review and hit submit." if application.status == ApplicationStatus.awaiting_user_review else "Could not automate this application at all - please apply manually using the link above."}
+{_next_step(application, resume_path)}
 """
-    sent = _send_email(subject, body)
-    return sent
+    return _send_email(subject, body, resume_path)
+
+
+def _next_step(application: Application, resume_path: str | None) -> str:
+    attached = "The tailored resume for this job is attached." if resume_path else ""
+    if application.status == ApplicationStatus.awaiting_user_review:
+        return (
+            "Some fields were autofilled as a check, but the browser is not kept open, so "
+            f"open the link above and fill in the form. {attached}"
+        ).strip()
+    return f"This could not be automated - please apply manually using the link above. {attached}".strip()
 
 
 def notify_auto_applied(job: JobPosting, application: Application) -> bool:

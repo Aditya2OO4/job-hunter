@@ -17,7 +17,8 @@ pull up exactly what they saw.
 ## Pipeline
 
 ```
-ingest (10 sources) -> resolve ATS upgrades -> score vs resume (50% gate)
+ingest (3 sources) -> de-dupe across sources -> resolve ATS upgrades
+  -> score vs resume (50% gate) -> fit filters (seniority / years / location)
   -> tailor (select bullets -> LLM rewrite -> PDF)
   -> apply (api_submit -> autofill_review -> manual_needed)
   -> notify (email) -> DB record (always)
@@ -48,13 +49,55 @@ cp .env.example .env
 pip install -r requirements.txt --break-system-packages
 playwright install chromium   # needed for the autofill tier
 
-# DB
-alembic revision --autogenerate -m "init"
-alembic upgrade head
+# DB - creates tables and upgrades older DBs in place (idempotent, safe to re-run)
+python bootstrap_db.py
+# Optional, only if you want Alembic for future schema changes:
+#   alembic stamp head   (after bootstrap_db.py; alembic/versions has no baseline migration)
 
 # Run worker + scheduler (separate terminals or supervisor)
 celery -A celery_worker worker --loglevel=info
 celery -A celery_worker beat --loglevel=info
+```
+
+## Before first run - fill in `resume_master.json`
+
+- `candidate.email` - the address used on application forms (falls back to
+  `NOTIFY_EMAIL_TO` if missing).
+- `candidate.linkedin` is currently the placeholder `"LinkedIn"`. Replace it with
+  your profile URL; until it is a real `https://` URL it is left off the resume
+  and never typed into forms (a warning is logged).
+
+## What decides whether a job gets applied to
+
+1. **Score gate** (`MIN_MATCH_SCORE_TO_TAILOR`, default 0.50): skill hits (4 needed for
+   full marks on short aggregator snippets, 6 on full job descriptions) blended with
+   TF-IDF similarity.
+2. **Fit filters** (`app/matching/filters.py`), applied on top of the score. Failing
+   any of them marks the job `skipped` with the reason in `status_detail`:
+   - `MAX_YEARS_EXPERIENCE` (default 2): JDs asking for more years are skipped.
+   - `EXCLUDE_TITLE_KEYWORDS`: whole-word title match (senior, lead, manager, ...).
+   - `ALLOWED_LOCATIONS`: comma-separated substrings; empty = anywhere. Remote always passes.
+3. **Cross-source de-duplication**: the same company + title seen via Adzuna, Jooble
+   and/or an ATS is stored and applied to once (`job_postings.dedup_key`).
+4. **Apply threshold** (`MIN_MATCH_SCORE_TO_APPLY`, default 0.70): between the two
+   thresholds you get a tailored resume and an email, but nothing is filled in for you.
+
+## Reliability
+
+- Each Celery task takes a Redis lock, so overlapping beat runs can't tailor or
+  submit the same application twice. If Redis is unreachable the run is skipped
+  (fail closed). The lock expires after `TASK_LOCK_TTL_SECONDS` if a worker dies.
+- Ingestion stops resolving ATS upgrades after `INGEST_DEADLINE_SECONDS` (200s) but
+  still scores and saves everything; each Greenhouse/Lever board is fetched once per run.
+- The `ingest_and_score` result lists per-source counts (a source that errors shows
+  `error: ...` instead of silently returning nothing).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+playwright install chromium   # the autofill tests use a real headless browser; skipped without it
+pytest
 ```
 
 ## Notes on email/SMTP
@@ -73,11 +116,17 @@ automatically falls back to the autofill tier rather than failing silently.
 
 Caveat: both the Greenhouse Job Board API and the Lever postings API require
 the *employer's* API key to accept a POST application, so unauthenticated
-submissions from this tool will usually be rejected and fall through to the
-autofill tier. Treat Tier 1 as best-effort.
+submissions from this tool are rejected in practice. Tier 1 is therefore **off by
+default** (`ENABLE_API_SUBMIT=false`) and every job goes straight to autofill.
+Only turn it on if you actually hold working credentials.
 
-The email used on applications is `candidate.email` in `resume_master.json`
-if set, otherwise `NOTIFY_EMAIL_TO`.
+Autofill limitation: a Celery worker can't hand a live browser to a human, so the
+browser is closed after filling the form. The email you get contains the apply
+link, the tailored resume as a PDF **attachment**, and a screenshot path showing
+what was filled - you re-enter the few fields on the real page.
+
+The email used on applications (API submit and autofill alike) is `candidate.email`
+in `resume_master.json` if set, otherwise `NOTIFY_EMAIL_TO`.
 
 ## Files of note
 

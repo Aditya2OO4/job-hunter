@@ -34,8 +34,27 @@ class Settings(BaseSettings):
     min_match_score_to_tailor: float = 0.50
     min_match_score_to_apply: float = 0.70
 
+    # --- Fit filters (applied on top of the score; a job failing any is skipped) ---
+    # Candidate is early-career: skip roles asking for more than this many years.
+    max_years_experience: int = 2
+    # Comma-separated, case-insensitive. A title containing any of these as a whole word is skipped.
+    exclude_title_keywords: str = (
+        "senior,sr,lead,principal,staff,manager,director,head,architect,vp,sales,recruiter"
+    )
+    # Comma-separated locations to accept (substring match). Empty = accept any.
+    # Remote jobs are always accepted.
+    allowed_locations: str = ""
+
     # --- Applying behavior ---
     headless_browser: bool = True  # Playwright headless mode for autofill/apply
+    # Greenhouse/Lever require the *employer's* API key for POST applications, so
+    # unauthenticated submission is rejected in practice. Off by default so every
+    # job goes straight to autofill instead of burning a doomed request first.
+    enable_api_submit: bool = False
+
+    # --- Pipeline safety ---
+    ingest_deadline_seconds: int = 200  # stop resolving ATS upgrades after this long
+    task_lock_ttl_seconds: int = 1800   # Redis lock TTL so a crashed worker can't block forever
 
     # --- Candidate resume master data ---
     resume_master_path: str = "resume_master.json"

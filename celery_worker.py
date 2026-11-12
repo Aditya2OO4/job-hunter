@@ -15,6 +15,7 @@ from celery.schedules import crontab
 
 from app.core.config import settings
 from app.core.db import SessionLocal
+from app.core.locks import task_lock
 from app.ingestion.orchestrator import run_pipeline
 from app.ingestion.persistence import persist_pipeline_results
 from app.tailoring.orchestrator import tailor_for_job
@@ -42,20 +43,33 @@ celery_app.conf.beat_schedule = {
 }
 
 
-@celery_app.task(name="celery_worker.ingest_and_score", time_limit=300, soft_time_limit=240)
+# The pipeline stops resolving ATS upgrades at settings.ingest_deadline_seconds
+# (200s) and still scores + persists everything, so these limits are a backstop,
+# not the normal exit path.
+@celery_app.task(name="celery_worker.ingest_and_score", time_limit=900, soft_time_limit=780)
 def ingest_and_score():
-    scored_jobs = run_pipeline()
-    db = SessionLocal()
-    try:
-        summary = persist_pipeline_results(db, scored_jobs)
-        logger.info(f"ingest_and_score summary: {summary}")
-        return summary
-    finally:
-        db.close()
+    with task_lock("ingest_and_score") as acquired:
+        if not acquired:
+            return {"skipped": "already running"}
+        scored_jobs, stats = run_pipeline()
+        db = SessionLocal()
+        try:
+            summary = {**persist_pipeline_results(db, scored_jobs), "pipeline": stats}
+            logger.info(f"ingest_and_score summary: {summary}")
+            return summary
+        finally:
+            db.close()
 
 
 @celery_app.task(name="celery_worker.tailor_matched_jobs")
 def tailor_matched_jobs(limit: int = 50):
+    with task_lock("tailor_matched_jobs") as acquired:
+        if not acquired:
+            return {"skipped": "already running"}
+        return _tailor_matched_jobs(limit)
+
+
+def _tailor_matched_jobs(limit: int):
     db = SessionLocal()
     try:
         matched_apps = (
@@ -72,6 +86,11 @@ def tailor_matched_jobs(limit: int = 50):
             try:
                 if tailor_for_job(db, job):
                     tailored_count += 1
+                else:
+                    # Below the (possibly raised) threshold: stop re-picking it every run.
+                    app_row.status = ApplicationStatus.skipped
+                    app_row.status_detail = "Below match threshold at tailoring time"
+                    db.commit()
             except Exception as e:
                 # Don't let one bad job (PDF/LLM/DB error) abort the whole batch,
                 # and take it out of 'matched' so it isn't retried every run.
@@ -88,8 +107,13 @@ def tailor_matched_jobs(limit: int = 50):
 
 @celery_app.task(name="celery_worker.run_applications")
 def run_applications(limit: int = 50):
-    db = SessionLocal()
-    try:
-        return run_applying_pass(db, limit=limit)
-    finally:
-        db.close()
+    # The lock is what prevents two overlapping runs from submitting the same
+    # application twice.
+    with task_lock("run_applications") as acquired:
+        if not acquired:
+            return {"skipped": "already running"}
+        db = SessionLocal()
+        try:
+            return run_applying_pass(db, limit=limit)
+        finally:
+            db.close()
