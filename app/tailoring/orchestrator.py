@@ -43,6 +43,7 @@ def tailor_for_job(db: Session, job: JobPosting) -> ResumeVersion | None:
         selected_bullet_ids=selected_bullet_ids,
         rewritten_content=rewritten_map,
         pdf_path=pdf_path,
+        origin="tailored",
     )
     db.add(resume_version)
     db.commit()

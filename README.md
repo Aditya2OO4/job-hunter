@@ -59,6 +59,30 @@ celery -A celery_worker worker --loglevel=info
 celery -A celery_worker beat --loglevel=info
 ```
 
+## Dashboard
+
+```bash
+python bootstrap_db.py        # once, and after pulling updates (adds new columns)
+python run_dashboard.py       # http://127.0.0.1:8000
+```
+
+- **Overview**: pulled-to-applied funnel, jobs by source, applications per day, what is waiting for you.
+- **Needs action**: jobs the pipeline couldn't submit. Open the posting, apply, then click **Mark applied**.
+- **Applied**: every application with the resume it used, an editable applied date, notes, and CSV export.
+- **All jobs**: everything pulled, with search, status/source/match/remote filters and sorting. Skipped jobs show why.
+- **Resumes**: every tailored or uploaded resume, the bullets it contains (and the original wording), and where it was used.
+
+Which resume an application used is `applications.resume_version_id`. When the pipeline auto-applies it is
+recorded for you. When you apply yourself, **Mark applied** asks which resume you used: the tailored one for that
+job, one from another job, or a PDF you upload. You can change it later from the job's details.
+
+Security: the dashboard has no login because it binds to `127.0.0.1` only. Don't expose it (`DASHBOARD_HOST`)
+on a shared network. It rejects unknown `Host` headers and requires a custom header on every write, so other
+websites open in your browser can't drive it.
+
+To look around without real data: `DATABASE_URL=sqlite:///demo.db python -m scripts.seed_demo`, then run the
+dashboard with the same `DATABASE_URL` (the seeder refuses anything but SQLite).
+
 ## Before first run - fill in `resume_master.json`
 
 - `candidate.email` - the address used on application forms (falls back to
@@ -136,3 +160,4 @@ in `resume_master.json` if set, otherwise `NOTIFY_EMAIL_TO`.
 - `app/matching/scorer.py` - the 50% gate logic
 - `app/tailoring/orchestrator.py` - produces the permanent ResumeVersion record
 - `app/applying/orchestrator.py` - the three-tier apply fallback
+- `app/api/` and `app/web/` - the dashboard (FastAPI JSON API + a no-build static frontend)

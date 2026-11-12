@@ -22,15 +22,28 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+# (table, column, SQL type) - columns added after a table already existed.
+# Base.metadata.create_all() never alters existing tables, so add them here.
+_ADDED_COLUMNS = [
+    ("job_postings", "dedup_key", "VARCHAR"),
+    ("applications", "notes", "TEXT"),
+    ("resume_versions", "origin", "VARCHAR"),
+    ("resume_versions", "label", "VARCHAR"),
+]
+
+
 def _upgrade_existing_tables() -> None:
-    """Add job_postings.dedup_key (+ index) to DBs created before cross-source dedup existed."""
-    columns = {c["name"] for c in inspect(engine).get_columns("job_postings")}
-    if "dedup_key" not in columns:
-        logger.info("Adding job_postings.dedup_key")
-        with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE job_postings ADD COLUMN dedup_key VARCHAR"))
+    """Bring DBs created by older versions up to the current models. Idempotent."""
+    insp = inspect(engine)
+    for table, column, sql_type in _ADDED_COLUMNS:
+        if column not in {c["name"] for c in insp.get_columns(table)}:
+            logger.info(f"Adding {table}.{column}")
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))
+
     with engine.begin() as conn:
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_job_postings_dedup_key ON job_postings (dedup_key)"))
+        conn.execute(text("UPDATE resume_versions SET origin = 'tailored' WHERE origin IS NULL"))
 
     db = SessionLocal()
     try:

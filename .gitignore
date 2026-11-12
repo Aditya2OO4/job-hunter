@@ -6,3 +6,10 @@ venv/
 generated_resumes/
 *.log
 celerybeat-schedule*
+
+# Local session notes - never push
+SESSION_NOTES.md
+
+# Local databases (e.g. demo data)
+*.db
+*.sqlite3

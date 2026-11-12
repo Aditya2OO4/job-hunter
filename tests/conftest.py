@@ -9,6 +9,7 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["RESUME_MASTER_PATH"] = os.path.join(ROOT, "resume_master.json")
 os.environ["SMTP_USERNAME"] = ""
 os.environ["NOTIFY_EMAIL_TO"] = "me@example.com"
+os.environ["DASHBOARD_ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1"
 
 import pytest
 from sqlalchemy import create_engine

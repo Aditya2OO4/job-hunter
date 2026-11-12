@@ -92,6 +92,8 @@ class ResumeVersion(Base):
     selected_bullet_ids: Mapped[list] = mapped_column(JSON, default=list)  # bullet ids pulled from resume_master.json
     rewritten_content: Mapped[dict] = mapped_column(JSON, default=dict)   # LLM-rewritten section text
     pdf_path: Mapped[str] = mapped_column(String, nullable=True)          # path to generated tailored PDF
+    origin: Mapped[str] = mapped_column(String, nullable=True, default="tailored")  # "tailored" | "uploaded"
+    label: Mapped[str] = mapped_column(String, nullable=True)             # human name, set for uploaded resumes
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -104,7 +106,8 @@ class Application(Base):
     resume_version_id: Mapped[str] = mapped_column(String, ForeignKey("resume_versions.id"), nullable=True)
 
     status: Mapped[ApplicationStatus] = mapped_column(Enum(ApplicationStatus), default=ApplicationStatus.matched)
-    status_detail: Mapped[str] = mapped_column(Text, nullable=True)  # error msg / reason / notes
+    status_detail: Mapped[str] = mapped_column(Text, nullable=True)  # error msg / reason (system-written)
+    notes: Mapped[str] = mapped_column(Text, nullable=True)          # free-text notes (user-written, from the dashboard)
 
     notified_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     applied_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)

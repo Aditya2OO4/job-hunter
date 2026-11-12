@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     # job goes straight to autofill instead of burning a doomed request first.
     enable_api_submit: bool = False
 
+    # --- Dashboard (app/api) ---
+    # Loopback only by default: the dashboard exposes your resume and phone number.
+    dashboard_host: str = "127.0.0.1"
+    dashboard_port: int = 8000
+    dashboard_allowed_hosts: str = "localhost,127.0.0.1,[::1]"
+
     # --- Pipeline safety ---
     ingest_deadline_seconds: int = 200  # stop resolving ATS upgrades after this long
     task_lock_ttl_seconds: int = 1800   # Redis lock TTL so a crashed worker can't block forever

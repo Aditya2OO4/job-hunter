@@ -14,3 +14,4 @@ jinja2
 groq
 python-dotenv
 scikit-learn
+python-multipart
