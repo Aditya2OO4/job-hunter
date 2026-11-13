@@ -18,7 +18,10 @@ from app.models.job import ApplyType, SourcePlatform
 
 logger = logging.getLogger(__name__)
 
-HIMALAYAS_TERMS = ["python", "machine learning", "backend engineer", "data scientist", "ai engineer"]
+HIMALAYAS_TERMS = [
+    "python developer", "machine learning engineer", "ai engineer", "llm engineer", "backend engineer",
+    "forward deployed engineer", "generative ai", "data scientist",
+]
 REMOTIVE_CATEGORIES = ["software-dev", "data"]
 WWR_FEEDS = [
     "remote-programming-jobs",

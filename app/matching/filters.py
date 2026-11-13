@@ -14,6 +14,7 @@ import re
 from datetime import datetime, timezone
 
 from app.core.config import settings
+from app.matching.skills import parse_jd
 
 # "3+ years", "2-4 years", "minimum of 5 yrs", "5 years' experience"
 _YEARS_RE = re.compile(
@@ -52,6 +53,45 @@ def required_years(jd_text: str) -> int | None:
 
 def _title_has_keyword(title: str, keyword: str) -> bool:
     return re.search(r"(?<![a-z0-9])" + re.escape(keyword) + r"(?![a-z0-9])", title.lower()) is not None
+
+
+def title_family(title: str) -> str | None:
+    """'target' (AI/ML/Python/backend/FDE), 'generic' (engineer/developer/intern ...) or None (not our field)."""
+    if re.search(settings.target_title_pattern, title, re.IGNORECASE):
+        return "target"
+    if re.search(settings.generic_title_pattern, title, re.IGNORECASE):
+        return "generic"
+    return None
+
+
+_MIN_JD_CHARS = 50  # shorter than this we can't tell what the job is, so a generic title gets the benefit of the doubt
+
+
+def check_role(job: dict) -> tuple[bool, str | None]:
+    """Is this a job in the candidate's field? Target titles pass; generic titles need the JD to say so."""
+    title = job.get("title") or ""
+    for kw in _csv(settings.offtopic_title_keywords):
+        if _title_has_keyword(title, kw):
+            return False, f"Title is off-topic ('{kw}')"
+    family = title_family(title)
+    if family is None:
+        return False, "Title is not a target role"
+    if family == "generic":
+        jd = _strip_html(job.get("jd_raw_text") or "")
+        if len(jd.strip()) >= _MIN_JD_CHARS and not re.search(settings.generic_jd_pattern, jd, re.IGNORECASE):
+            return False, "Generic title and the description is not about Python/backend/AI work"
+    return True, None
+
+
+def check_degree(job: dict) -> tuple[bool, str | None]:
+    """Drop jobs that demand a master's/PhD with no bachelor's option - the candidate holds a B.E."""
+    jd = job.get("jd_raw_text") or ""
+    if not re.search(r"master|ph\.?\s?d|doctorate|\bmsc\b|\bm\.?tech\b", jd, re.IGNORECASE):
+        return True, None
+    degrees = parse_jd(jd)["degrees"]
+    if degrees and "bachelors" not in degrees:
+        return False, "Requires a " + " / ".join(sorted(degrees)).replace("masters", "master's").replace("phd", "PhD") + " degree"
+    return True, None
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -105,8 +145,10 @@ def check_fit(job: dict, now: datetime | None = None) -> tuple[bool, str | None]
     for kw in _csv(settings.exclude_title_keywords):
         if _title_has_keyword(title, kw):
             return False, f"Title contains excluded keyword '{kw}'"
-    if settings.role_title_pattern and not re.search(settings.role_title_pattern, title, re.IGNORECASE):
-        return False, "Title is not a target role"
+
+    ok, reason = check_role(job)
+    if not ok:
+        return False, reason
 
     ok, reason = check_recent(job, now)
     if not ok:
@@ -120,7 +162,7 @@ def check_fit(job: dict, now: datetime | None = None) -> tuple[bool, str | None]
     if years is not None and years > settings.max_years_experience:
         return False, f"Requires {years}+ years experience (max {settings.max_years_experience})"
 
-    return True, None
+    return check_degree(job)
 
 
 def reason_kind(reason: str | None) -> str:

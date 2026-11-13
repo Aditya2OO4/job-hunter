@@ -28,7 +28,7 @@ GREENHOUSE_BOARDS = [
     "netskope", "airbnb", "sumologic", "twilio", "druva", "coinbase", "datadog", "groww",
     "commvault", "zuora", "contentstack", "observeai", "newrelic", "samsara", "mixpanel",
     "figma", "workato", "anaplan", "toast", "smartsheet", "fivetran", "zoominfo", "roblox", "jfrog",
-    "flexport", "yext", "thoughtworks", "grafanalabs",
+    "flexport", "yext", "thoughtworks", "grafanalabs", "turing", "truefoundry", "cresta",
 ]
 LEVER_BOARDS = ["paytm", "meesho", "zeta", "mindtickle", "cred", "nium", "spotify", "fampay"]
 ASHBY_BOARDS = [

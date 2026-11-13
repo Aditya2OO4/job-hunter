@@ -111,3 +111,109 @@ def test_retry_after_header_is_honoured_and_capped():
     Err.response.headers = {"retry-after": "9999"}
     assert llm_rewriter._retry_after_seconds(Err()) == 90.0
     assert llm_rewriter._retry_after_seconds(ValueError()) == 60.0
+
+
+# --- rewrite quality guards (a live gpt-oss-120b run appended "supporting post-training inference") ---
+
+JD_WORDS = "Post-training of open-weight models, deployment, inference and evaluation pipelines. " * 3
+
+
+def test_a_rewrite_that_appends_a_clause_is_rejected_but_a_plain_swap_is_kept(tmp_path, monkeypatch):
+    _arm(monkeypatch, tmp_path)
+    monkeypatch.setattr(llm_rewriter, "_call_groq", lambda p, e: {
+        "b1": "Built FastAPI services for resume parsing, supporting reliable post-training inference",
+        "b2": "Engineered BERT for NER",
+    })
+    out = llm_rewriter.rewrite_bullets(BULLETS, JD_WORDS + LONG_JD)
+    assert out["b1"] == BULLETS[0]["text"]      # grew by a clause -> original kept
+    assert out["b2"] == "Engineered BERT for NER"
+
+
+def test_stuffing_job_description_vocabulary_is_rejected_even_at_the_same_length(tmp_path, monkeypatch):
+    _arm(monkeypatch, tmp_path)
+    original = [{"id": "x", "text": "Built search over documents using BERT embeddings"}]
+    monkeypatch.setattr(llm_rewriter, "_call_groq", lambda p, e: {"x": "Built training deployment inference using BERT embeddings"})
+    assert llm_rewriter.rewrite_bullets(original, JD_WORDS)["x"] == original[0]["text"]
+
+
+def test_one_or_two_job_description_words_swapped_in_is_fine(tmp_path, monkeypatch):
+    _arm(monkeypatch, tmp_path)
+    original = [{"id": "x", "text": "Built search over documents using BERT embeddings"}]
+    monkeypatch.setattr(llm_rewriter, "_call_groq", lambda p, e: {"x": "Built inference over documents using BERT embeddings"})
+    assert llm_rewriter.rewrite_bullets(original, JD_WORDS)["x"] == "Built inference over documents using BERT embeddings"
+
+
+def test_odd_unicode_from_the_model_is_normalised_for_the_pdf(tmp_path, monkeypatch):
+    _arm(monkeypatch, tmp_path)
+    original = [{"id": "x", "text": "Benchmarked self-hosted Mistral 7B against hosted inference"}]
+    monkeypatch.setattr(llm_rewriter, "_call_groq", lambda p, e: {"x": "Benchmarked self‑hosted Mistral 7B against hosted inference"})
+    assert llm_rewriter.rewrite_bullets(original, LONG_JD)["x"] == "Benchmarked self-hosted Mistral 7B against hosted inference"
+
+
+# --- the Groq call itself, with a fake client (no network, no tokens) ---
+
+class _FakeGroq:
+    """Stands in for groq.Groq: records the request and replies with scripted behaviour."""
+    last_kwargs = None
+    behaviour = None  # callable(kwargs) -> response, or raises
+
+    def __init__(self, **kw):
+        self.chat = type("C", (), {"completions": type("X", (), {"create": staticmethod(self._create)})()})()
+
+    @staticmethod
+    def _create(**kwargs):
+        _FakeGroq.last_kwargs = kwargs
+        return _FakeGroq.behaviour(kwargs)
+
+
+def _reply(content, finish="stop", tokens=1234):
+    from types import SimpleNamespace as NS
+    return NS(choices=[NS(message=NS(content=content), finish_reason=finish)], usage=NS(total_tokens=tokens))
+
+
+def _arm_fake(monkeypatch, tmp_path, model):
+    monkeypatch.setattr(settings, "llm_model", model)
+    monkeypatch.setattr(settings, "groq_api_key", "k")
+    monkeypatch.setattr(llm_rewriter, "Groq", _FakeGroq)
+    b = LLMBudget(str(tmp_path / "u.json"))
+    monkeypatch.setattr(llm_rewriter, "budget", b)
+    return b
+
+
+def test_gpt_oss_models_get_low_reasoning_effort_and_real_usage_is_recorded(tmp_path, monkeypatch):
+    b = _arm_fake(monkeypatch, tmp_path, "openai/gpt-oss-120b")
+    _FakeGroq.behaviour = lambda kw: _reply('{"rewritten": [{"id": "b1", "text": "Engineered FastAPI services"}]}')
+    assert llm_rewriter._call_groq("prompt", 500) == {"b1": "Engineered FastAPI services"}
+    assert _FakeGroq.last_kwargs["extra_body"] == {"reasoning_effort": "low"}
+    assert _FakeGroq.last_kwargs["model"] == "openai/gpt-oss-120b"
+    assert b.used_today()["tokens"] == 1234   # Groq's own count, not our estimate
+
+
+def test_other_models_get_no_reasoning_option(tmp_path, monkeypatch):
+    _arm_fake(monkeypatch, tmp_path, "qwen/qwen3.8-27b")
+    _FakeGroq.behaviour = lambda kw: _reply('{"rewritten": []}')
+    llm_rewriter._call_groq("prompt", 500)
+    assert "extra_body" not in _FakeGroq.last_kwargs
+
+
+def test_a_shut_down_model_fails_loudly_instead_of_quietly(tmp_path, monkeypatch, caplog):
+    import httpx
+    from groq import NotFoundError
+
+    _arm_fake(monkeypatch, tmp_path, "llama-3.3-70b-versatile")
+
+    def gone(kw):
+        raise NotFoundError("model_not_found", response=httpx.Response(404, request=httpx.Request("POST", "http://x")), body=None)
+
+    _FakeGroq.behaviour = gone
+    with caplog.at_level("ERROR"):
+        assert llm_rewriter._call_groq("prompt", 500) == {}
+    assert "llama-3.3-70b-versatile" in caplog.text and "LLM_MODEL" in caplog.text and "shut down" in caplog.text
+
+
+def test_a_reply_cut_off_before_any_text_is_reported_not_crashed(tmp_path, monkeypatch, caplog):
+    _arm_fake(monkeypatch, tmp_path, "openai/gpt-oss-120b")
+    _FakeGroq.behaviour = lambda kw: _reply(None, finish="length")
+    with caplog.at_level("WARNING"):
+        assert llm_rewriter._call_groq("prompt", 500) == {}
+    assert "finish_reason=length" in caplog.text and "LLM_MAX_OUTPUT_TOKENS" in caplog.text

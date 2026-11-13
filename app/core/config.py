@@ -22,16 +22,22 @@ class Settings(BaseSettings):
 
     # --- LLM for tailoring (rewriting bullets / matching JD language) ---
     groq_api_key: str = ""
-    llm_model: str = "llama-3.3-70b-versatile"
-    # Token budget guards. Defaults are the LOWEST free-tier figures third-party
-    # sources report for llama-3.3-70b-versatile; check console.groq.com/settings/limits
-    # for your account and override in .env.
-    groq_tpm_limit: int = 6000        # tokens per minute
+    # llama-3.3-70b-versatile was shut down on 2026-08-16 (Groq deprecations page); a dead
+    # model now fails loudly in llm_rewriter. gpt-oss-20b is the cheaper alternative.
+    llm_model: str = "openai/gpt-oss-120b"
+    # gpt-oss models "think" before answering and those tokens count against output limits;
+    # "low" keeps that to ~100-300 tokens. Ignored by non-gpt-oss models.
+    llm_reasoning_effort: str = "low"
+    # Token budget guards. Defaults are Groq's published FREE-plan limits for gpt-oss-120b
+    # (30 req/min, 1,000 req/day, 8,000 tokens/min, 200,000 tokens/day); the daily budget keeps
+    # a quarter of the day's tokens spare. Check yours at console.groq.com/settings/limits.
+    groq_tpm_limit: int = 8000        # tokens per minute
     groq_rpm_limit: int = 30          # requests per minute
-    groq_daily_token_budget: int = 80000  # stop calling the LLM for the day past this
+    groq_daily_token_budget: int = 150000  # stop calling the LLM for the day past this
     llm_jd_chars: int = 1800          # job-description characters sent per rewrite call
     llm_max_bullets: int = 8          # most JD-relevant bullets reworded per job (resume has ~21)
-    llm_max_output_tokens: int = 1200  # must fit the JSON for llm_max_bullets bullets or the reply is cut off
+    llm_reasoning_allowance: int = 400  # extra tokens assumed per call for the model's thinking
+    llm_max_output_tokens: int = 2000  # thinking + the JSON for llm_max_bullets bullets; too low cuts the reply off
     llm_usage_path: str = "groq_usage.json"  # local daily usage counter
 
     # --- Email notifications (manual-action-needed alerts) ---
@@ -70,11 +76,31 @@ class Settings(BaseSettings):
     max_jobs_per_run: int = 15
     # Below-threshold jobs worth keeping visible in the dashboard (best N by score).
     max_near_misses_saved: int = 30
-    # A job's title must match this regex (case-insensitive) to be considered at all:
-    # it keeps sales/legal/finance/ops roles out, whatever source they came from.
-    role_title_pattern: str = (
-        r"engineer|developer|dev|devops|sde|software|programmer|data|machine learning|ml|ai|"
-        r"scientist|research|python|backend|back-end|full[- ]?stack|nlp|llm|intern|trainee|graduate|analyst"
+    # --- Which roles count (all regexes are case-insensitive, matched against the job title) ---
+    # TARGET titles are in your field and always pass the title check: AI / ML / LLM / GenAI /
+    # NLP, data scientist, Python, backend, forward deployed engineer (FDE).
+    target_title_pattern: str = (
+        r"\bai\b|artificial intelligence|machine learning|\bml\b|\bllms?\b|\bgen[- ]?ai\b|generative|\bnlp\b|"
+        r"deep learning|computer vision|reinforcement learning|\bmlops\b|\bagentic\b|data scien|applied scien|"
+        r"research (engineer|scientist)|python|back[- ]?end|server[- ]side|forward[- ]deployed|\bfde\b"
+    )
+    # GENERIC titles ("Software Engineer", "Developer", "Solutions Engineer", "Intern") are kept
+    # only if the job description itself points at your field (generic_jd_pattern).
+    generic_title_pattern: str = (
+        r"software (engineer|developer)|\bsde\b|\bswe\b|developer|engineer|programmer|full[- ]?stack|"
+        r"solutions? engineer|customer engineer|implementation|\bintern\b|internship|trainee|graduate|"
+        r"data engineer"
+    )
+    generic_jd_pattern: str = (
+        r"python|back[- ]?end|\bapis?\b|fastapi|django|flask|machine learning|\bml\b|\bllms?\b|\bnlp\b|"
+        r"generative|deep learning|\bai\b"
+    )
+    # Title words that rule a job out even if it also says "Python" or "AI": other
+    # specialities, non-engineering jobs, and gig/contest/tutoring listings.
+    offtopic_title_keywords: str = (
+        "dba,database administrator,android,ios,mobile,frontend,front-end,ui,ux,designer,qa,sdet,tester,"
+        "devops,sre,site reliability,security,network,firmware,embedded,hardware,support,sales,marketing,recruiter,"
+        "expert,trainer,tutor,annotator,competitor,competitive,freelance,instructor,teacher"
     )
     # A job needs at least this many of your skills in its description to pass, however
     # well the rest scores - two lucky keyword hits aren't a match.

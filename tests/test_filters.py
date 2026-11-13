@@ -88,3 +88,60 @@ def test_check_fit_combines_everything_and_names_the_first_failure():
     assert check_fit(job(location="Paris"), NOW)[1].startswith("Location")
     assert check_fit(job(jd_raw_text="3+ years of experience"), NOW)[1].startswith("Requires")
     assert check_fit(job(jd_raw_text="0-2 years of experience"), NOW)[0]
+
+
+# --- role families: AI / AIML / AI engineer / Python dev / backend / FDE ------------------------
+
+def role(title, jd=""):
+    return check_fit(job(title=title, jd_raw_text=jd, posted_at=NOW - timedelta(days=2)), NOW)
+
+
+@pytest.mark.parametrize("title", [
+    "AI Engineer", "Machine Learning Engineer", "ML Engineer", "AI/ML Intern", "Applied AI Engineer",
+    "LLM Engineer", "Generative AI Developer", "GenAI Engineer", "NLP Engineer", "Data Scientist",
+    "Python Developer", "Python Backend Engineer", "Backend Engineer", "Back-end Developer",
+    "Software Engineer, Backend", "Forward Deployed Engineer", "Forward-Deployed AI Engineer", "FDE",
+    "Research Engineer, Reinforcement Learning", "MLOps Engineer", "Agentic AI Developer",
+])
+def test_target_roles_pass_on_title_alone(title):
+    assert role(title)[0], title
+
+
+@pytest.mark.parametrize("title", [
+    "Engineer II - DBA Engineer", "Mobile Engineer - ElevenMusic", "Android Developer", "iOS Engineer",
+    "Frontend Engineer", "Life Sciences Research Expert (Python)", "AI Trainer", "AI Tutor",
+    "PhysioNet Competitor", "Competitive Data Scientist (Kaggle)", "Technical Support Engineer",
+    "Security Engineer", "DevOps Engineer", "Site Reliability Engineer", "Account Executive",
+    "Product Marketing Manager", "Finance and Strategy Data Analyst", "Business Systems Analyst",
+])
+def test_other_specialities_and_gig_listings_are_rejected(title):
+    ok, reason = role(title)
+    assert not ok and reason.startswith(("Title", "Generic")), (title, reason)
+
+
+def test_whole_words_only_so_ai_does_not_match_inside_other_words():
+    assert not role("Retail Store Manager")[0]
+    assert not role("Chair Maintenance Technician")[0]
+
+
+def test_generic_titles_need_the_description_to_point_at_your_field():
+    python_jd = "You will build backend services in Python and Django and design REST APIs for our platform."
+    assert role("Software Engineer", python_jd)[0]
+    assert role("Solutions Engineer", "Work with customers to deploy LLM and machine learning pipelines in production.")[0]
+    ok, reason = role("Software Engineer", "Maintain our Salesforce CRM, write marketing copy and run campaigns for the sales team.")
+    assert not ok and reason.startswith("Generic title")
+    assert role("Product Management Intern", "Own the roadmap, talk to customers, write specs and run user research sessions.")[0] is False
+
+
+def test_generic_title_with_no_description_yet_gets_the_benefit_of_the_doubt():
+    # board listings are filtered before their descriptions are downloaded
+    assert role("Software Engineer", "")[0]
+    assert role("Software Engineer", "d")[0]
+
+
+def test_degree_gate_drops_masters_or_phd_only_jobs_but_not_either_or():
+    ok, reason = role("ML Engineer", "Requirements:\n- MSc. or PhD in a quantitative field\n- Python")
+    assert not ok and reason.startswith("Requires a")
+    assert not role("Research Engineer, ML", "Requirements:\n- PhD in machine learning")[0]
+    assert role("ML Engineer", "Requirements:\n- Bachelor's or Master's degree in CS\n- Python")[0]
+    assert role("ML Engineer", "Requirements:\n- Python\nNice to have:\n- Master's degree")[0]

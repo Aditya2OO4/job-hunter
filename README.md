@@ -67,8 +67,8 @@ call goes through a disk cache (`.cache/`, 3-6 h) so reruns don't hammer free se
 
 | Source | What it gives you |
 |---|---|
-| **Company boards** - 42 Greenhouse, 8 Lever, 12 Ashby boards of companies with Indian offices (Razorpay, CRED, Paytm, Meesho, Databricks, GitLab, Stripe, Okta, ...) | On-site/hybrid roles in Pune, Mumbai, Hyderabad, Bengaluru etc., with the full description and real publish date |
-| Himalayas | Remote roles, searched for python / ML / backend / data / AI |
+| **Company boards** - 45 Greenhouse, 8 Lever, 12 Ashby boards of companies with Indian offices (Razorpay, CRED, Paytm, Meesho, Databricks, GitLab, Stripe, Okta, ...) | On-site/hybrid roles in Pune, Mumbai, Hyderabad, Bengaluru etc., with the full description and real publish date |
+| Himalayas | Remote roles, searched for python / ML / AI / LLM / backend / forward deployed engineer |
 | Remotive, Jobicy, We Work Remotely, RemoteOK | Remote roles with the region the employer will hire from |
 | Adzuna, Jooble (optional) | Keyword search across Indian job sites. Free signup, key goes in `.env`; skipped without one |
 
@@ -83,8 +83,13 @@ automated access. Adzuna and Jooble already aggregate many Indian boards legitim
 
 ## What gets through
 
-1. **Role**: the title must look like a target role (`ROLE_TITLE_PATTERN`: engineer, developer,
-   data, ML, AI, scientist, analyst, intern ...) and not contain `senior, lead, manager, ...`.
+1. **Role**: the title must be in your field. Always accepted: AI / AI-ML / ML / LLM / GenAI / NLP,
+   data scientist, Python developer, backend engineer, forward deployed engineer (FDE)
+   (`TARGET_TITLE_PATTERN`). Generic titles - "Software Engineer", "Developer", "Solutions Engineer",
+   "Intern" - are kept only if the description itself mentions Python, backend, APIs or ML/AI work.
+   Rejected outright: senior/lead/manager titles, other specialities (DBA, mobile, frontend, DevOps/SRE,
+   security, QA, support, sales ...) and gig/contest listings ("expert", "trainer", "competitor") -
+   `OFFTOPIC_TITLE_KEYWORDS`. Jobs that require a master's/PhD with no bachelor's option are dropped too.
 2. **Fresh**: posted within `MAX_JOB_AGE_DAYS` (14). A posting with no date at all is kept.
 3. **Place**:
    - **Remote**: accepted from anywhere in the world, unless the employer limits it to a region
@@ -125,21 +130,32 @@ frameworks, cybersecurity) is never claimed as a skill.
 
 ## Groq usage
 
-Scoring uses no LLM. Groq is called **once per tailored job**, to reword the resume bullets
-already selected (and a hard check rejects any rewrite that adds a technology or number the
-original didn't have). That is capped three ways:
+Scoring uses no LLM. Groq is called **once per tailored job**, to swap a few words in the 8 resume
+bullets most relevant to that job for the job description's own vocabulary. Everything else keeps
+your wording. Each rewrite is checked and rejected (the original is kept) if it adds a technology or
+number, makes the bullet longer, or imports more than two words from the job description - so it can't
+claim things your resume doesn't.
 
-- only jobs that passed all filters and made the top 15 are tailored;
-- each call sends at most `LLM_JD_CHARS` (1800) characters of plain-text JD and asks for at most
-  `LLM_MAX_OUTPUT_TOKENS` (900) tokens;
-- `app/core/llm_budget.py` keeps under your per-minute limits (it waits rather than getting a
-  429, and honours Groq's `retry-after` if one happens) and stops calling the LLM once
-  `GROQ_DAILY_TOKEN_BUDGET` is spent for the day - tailoring then uses your original bullets.
-  Usage is counted in `groq_usage.json`.
+**Model:** `openai/gpt-oss-120b`. Groq shut down `llama-3.3-70b-versatile` on 2026-08-16
+([deprecations](https://console.groq.com/docs/deprecations)); if `LLM_MODEL` ever points at a retired
+model the run logs a clear `ERROR` instead of quietly doing nothing. `openai/gpt-oss-20b` is a cheaper
+alternative, and `qwen/qwen3.8-27b` also works on the free plan.
 
-Set `GROQ_TPM_LIMIT`, `GROQ_RPM_LIMIT` and `GROQ_DAILY_TOKEN_BUDGET` from your own account at
-https://console.groq.com/settings/limits. The defaults are the lowest free-tier figures
-reported for `llama-3.3-70b-versatile`, not figures confirmed from Groq's own page.
+**Free-plan limits** for these models ([Groq rate limits](https://console.groq.com/docs/rate-limits)):
+30 requests/min, 1,000 requests/day, **8,000 tokens/min, 200,000 tokens/day**.
+
+**Measured cost:** about 1,900 tokens per tailored job (checked with a real call), so a full run of
+15 jobs is about 29,000 tokens - around 14% of the day's allowance, ~4 jobs a minute. Capped three ways:
+
+- only jobs that passed every filter and made the top 15 are tailored;
+- each call sends at most `LLM_JD_CHARS` (1800) characters of plain-text JD and the `LLM_MAX_BULLETS` (8)
+  most relevant bullets;
+- `app/core/llm_budget.py` stays under the per-minute limits (it waits rather than getting a 429, and honours
+  Groq's `retry-after`) and stops calling the LLM once `GROQ_DAILY_TOKEN_BUDGET` (150,000) is spent for the
+  day - tailoring then uses your original bullets. Usage is counted in `groq_usage.json`.
+
+gpt-oss models think before answering and that counts as output, so `LLM_REASONING_EFFORT=low` and
+`LLM_MAX_OUTPUT_TOKENS=2000` matter: too low a cap cuts the reply off and wastes the call.
 
 ## Scheduling (optional)
 

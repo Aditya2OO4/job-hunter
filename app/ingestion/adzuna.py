@@ -23,13 +23,16 @@ ADZUNA_BASE = "https://api.adzuna.com/v1/api/jobs"
 # Search terms derived from resume_master.json skill taxonomy - edit/extend freely.
 DEFAULT_SEARCH_TERMS = [
     "python developer",
+    "backend developer python",
     "fastapi developer",
     "machine learning engineer",
     "AI engineer",
+    "generative AI engineer",
     "LLM engineer",
-    "backend developer python",
     "NLP engineer",
+    "forward deployed engineer",
     "AI ML intern",
+    "python developer fresher",
 ]
 
 
