@@ -4,19 +4,16 @@ Lever ingestion.
 Like Greenhouse, Lever has no global search - only per-company:
   https://api.lever.co/v0/postings/{company_slug}?mode=json
 
-Since Aditya doesn't target specific companies, this module is primarily used
-via url_resolver.py: when an aggregator (Adzuna/Jooble/RemoteOK) returns an
-apply_url that resolves to a Lever-hosted page, we extract the slug and pull
-fresh structured data (and enable api_submit) instead of just treating it as
-a dumb link.
+Fed by the board list in company_boards.py, and by url_resolver: when an aggregator
+(Adzuna/Jooble/RemoteOK) returns an apply_url that resolves to a Lever-hosted page, the
+slug is extracted and fresh structured data pulled instead of treating it as a dumb link.
 """
-from datetime import datetime
-
 import logging
 
 import httpx
 
-from app.models.job import SourcePlatform, ApplyType
+from app.ingestion.common import company_name, parse_dt
+from app.models.job import ApplyType, SourcePlatform
 
 logger = logging.getLogger(__name__)
 
@@ -24,38 +21,39 @@ LEVER_BASE = "https://api.lever.co/v0/postings"
 
 
 def fetch_company_jobs(company_slug: str) -> list[dict]:
-    url = f"{LEVER_BASE}/{company_slug}?mode=json"
-    resp = httpx.get(url, timeout=15)
+    resp = httpx.get(f"{LEVER_BASE}/{company_slug}", params={"mode": "json"}, timeout=30)
     if resp.status_code != 200:
         logger.warning(f"Lever board '{company_slug}' returned HTTP {resp.status_code}")
         return []
-    return resp.json()
+    data = resp.json()
+    return data if isinstance(data, list) else []
+
+
+def _description(raw: dict) -> str:
+    """Opening paragraph + the requirement/responsibility lists + closing text - the part that names skills and years."""
+    parts = [raw.get("descriptionPlain") or raw.get("description", "")]
+    for block in raw.get("lists") or []:
+        parts.append(f"{block.get('text', '')}:\n{block.get('content', '')}")
+    parts.append(raw.get("additionalPlain") or raw.get("additional", ""))
+    return "\n".join(p for p in parts if p)
 
 
 def normalize_job(company_slug: str, raw: dict) -> dict:
-    categories = raw.get("categories", {})
-    location = categories.get("location", "")
+    categories = raw.get("categories") or {}
+    location = categories.get("location") or ", ".join(categories.get("allLocations") or [])
+    workplace = (raw.get("workplaceType") or "").lower()
     return {
         "source": SourcePlatform.lever,
         "source_job_id": str(raw.get("id", "")),
         "apply_url": raw.get("applyUrl") or raw.get("hostedUrl", ""),
         "apply_type": ApplyType.api_submit,  # Lever supports a postings POST endpoint for applications
         "title": raw.get("text", ""),
-        "company": company_slug,
+        "company": company_name(company_slug),
         "location": location,
-        "remote": "remote" in location.lower(),
-        "jd_raw_text": raw.get("descriptionPlain") or raw.get("description", ""),
-        "posted_at": _parse_date(raw.get("createdAt")),
+        "remote": workplace == "remote" or "remote" in location.lower(),
+        "jd_raw_text": _description(raw),
+        "posted_at": parse_dt(raw.get("createdAt")),
     }
-
-
-def _parse_date(value) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromtimestamp(int(value) / 1000)
-    except (ValueError, TypeError):
-        return None
 
 
 def fetch_single_posting(company_slug: str, posting_id: str) -> dict | None:

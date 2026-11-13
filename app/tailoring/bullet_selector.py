@@ -9,8 +9,14 @@ rephrase wording to mirror JD language (never_fabricate: true in master config).
 from app.matching.scorer import load_resume_master
 
 
+def _norm(skill: str) -> str:
+    """'WebSockets' / 'websocket' / 'web-sockets' compare equal (taxonomy names are singular, tags often plural)."""
+    s = skill.lower().replace("-", "").replace(" ", "").replace("_", "")
+    return s[:-1] if s.endswith("s") and len(s) > 3 else s
+
+
 def _bullet_relevance(bullet: dict, jd_skills: set[str]) -> int:
-    bullet_tags = set(t.lower() for t in bullet.get("tags", []))
+    bullet_tags = set(_norm(t) for t in bullet.get("tags", []))
     return len(bullet_tags & jd_skills)
 
 
@@ -26,7 +32,7 @@ def select_bullets_for_job(matched_skills: list[str]) -> dict:
     to max_bullets_per_section.
     """
     master = load_resume_master()
-    jd_skills = set(s.lower() for s in matched_skills)
+    jd_skills = set(_norm(s) for s in matched_skills)
     max_bullets = master["tailoring_rules"]["max_bullets_per_section"]
 
     result = {}
@@ -34,7 +40,7 @@ def select_bullets_for_job(matched_skills: list[str]) -> dict:
         entries = master.get(section, [])
         scored_entries = []
         for entry in entries:
-            entry_tags = set(t.lower() for t in entry.get("tags", []))
+            entry_tags = set(_norm(t) for t in entry.get("tags", []))
             entry_score = len(entry_tags & jd_skills)
 
             bullets_sorted = sorted(

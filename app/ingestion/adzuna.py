@@ -41,6 +41,8 @@ def search_jobs(query: str, country: str = "in", page: int = 1, results_per_page
         "app_key": settings.adzuna_app_key,
         "what": query,
         "results_per_page": results_per_page,
+        "max_days_old": settings.max_job_age_days,
+        "sort_by": "date",
         "content-type": "application/json",
     }
     resp = httpx.get(url, params=params, timeout=15)

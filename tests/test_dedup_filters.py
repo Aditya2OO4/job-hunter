@@ -43,23 +43,28 @@ def test_required_years(text, expected):
     assert required_years(text) == expected
 
 
+def _j(title, jd="", **kw):
+    return {"title": title, "jd_raw_text": jd, "location": "Pune", **kw}
+
+
 def test_fit_rejects_senior_title_but_not_substrings():
-    ok, reason = check_fit({"title": "Senior Python Engineer", "jd_raw_text": ""})
+    ok, reason = check_fit(_j("Senior Python Engineer"))
     assert not ok and "senior" in reason
-    assert check_fit({"title": "Python Developer Intern", "jd_raw_text": ""})[0]
+    assert check_fit(_j("Python Developer Intern"))[0]
     # 'head' / 'lead' must not match inside other words
-    assert check_fit({"title": "Ahead Labs Python Developer", "jd_raw_text": ""})[0]
-    assert check_fit({"title": "Misleading Data Engineer", "jd_raw_text": ""})[0]
+    assert check_fit(_j("Ahead Labs Python Developer"))[0]
+    assert check_fit(_j("Misleading Data Engineer"))[0]
 
 
 def test_fit_rejects_too_many_years():
-    ok, reason = check_fit({"title": "Python Developer", "jd_raw_text": "Requires 5+ years of experience"})
+    ok, reason = check_fit(_j("Python Developer", "Requires 5+ years of experience"))
     assert not ok and "5+" in reason
-    assert check_fit({"title": "Python Developer", "jd_raw_text": "1-3 years of experience"})[0]
+    assert check_fit(_j("Python Developer", "1-3 years of experience"))[0]
 
 
 def test_fit_location_filter(monkeypatch):
     monkeypatch.setattr(settings, "allowed_locations", "pune, bangalore")
-    assert check_fit({"title": "Dev", "jd_raw_text": "", "location": "Pune, MH"})[0]
-    assert not check_fit({"title": "Dev", "jd_raw_text": "", "location": "Delhi"})[0]
-    assert check_fit({"title": "Dev", "jd_raw_text": "", "location": "Delhi", "remote": True})[0]
+    assert check_fit({"title": "Python Dev", "jd_raw_text": "", "location": "Pune, MH"})[0]
+    assert not check_fit({"title": "Python Dev", "jd_raw_text": "", "location": "Delhi"})[0]
+    assert check_fit({"title": "Python Dev", "jd_raw_text": "", "location": "Delhi", "remote": True})[0]
+    assert not check_fit({"title": "Python Dev", "jd_raw_text": ""})[0]  # no location at all: can't confirm it is in range

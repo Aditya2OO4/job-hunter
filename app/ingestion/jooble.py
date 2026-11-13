@@ -8,7 +8,7 @@ including company ATS pages (Greenhouse/Lever/Workable often show up in results)
 Docs: https://jooble.org/api/about
 """
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -23,7 +23,8 @@ JOOBLE_URL_TEMPLATE = "https://jooble.org/api/{key}"
 
 def search_jobs(query: str, location: str = "India", page: int = 1) -> list[dict]:
     url = JOOBLE_URL_TEMPLATE.format(key=settings.jooble_api_key)
-    payload = {"keywords": query, "location": location, "page": str(page)}
+    since = (datetime.now(timezone.utc) - timedelta(days=settings.max_job_age_days)).strftime("%Y-%m-%d")
+    payload = {"keywords": query, "location": location, "page": str(page), "datecreatedfrom": since}
     resp = httpx.post(url, json=payload, timeout=10)
     if resp.status_code != 200:
         logger.warning(f"Jooble '{query}' page {page} returned HTTP {resp.status_code}: {resp.text[:200]}")

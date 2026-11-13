@@ -1,0 +1,43 @@
+# Local infrastructure for job-hunter: Postgres (data) and Redis (Celery + task locks).
+#
+#   docker compose up -d        start both (Docker Desktop must be running)
+#   docker compose ps           check they are "healthy"
+#   docker compose stop         stop, keep the data
+#   docker compose down -v      stop AND delete all data
+#
+# The defaults in .env.example (DATABASE_URL / REDIS_URL) already point here.
+services:
+  postgres:
+    image: postgres:16
+    container_name: job-hunter-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: job_hunter
+    ports:
+      # Host port 5433, not 5432: a Postgres installed directly on Windows usually owns 5432.
+      # Loopback only: nothing else on your network can reach it.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - job_hunter_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d job_hunter"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: job-hunter-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  job_hunter_pgdata:

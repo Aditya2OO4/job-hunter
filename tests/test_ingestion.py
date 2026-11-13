@@ -59,7 +59,8 @@ def test_pipeline_reports_dead_source_and_filters(monkeypatch):
     assert stats["per_source"]["adzuna"] == 2 and stats["per_source"]["jooble"].startswith("error")
     by_id = {j["source_job_id"]: j for j in scored}
     assert by_id["1"]["passes"] is True
-    assert by_id["2"]["passes"] is False and "senior" in by_id["2"]["skip_reason"]
+    # Rejected by a cheap filter: counted in the summary, not saved.
+    assert "2" not in by_id and stats["rejected_by_filter"] == {"title": 1}
 
 
 def test_pipeline_past_deadline_still_scores_everything(monkeypatch):
@@ -69,3 +70,59 @@ def test_pipeline_past_deadline_still_scores_everything(monkeypatch):
     _patch_sources(monkeypatch, {"adzuna": [make_job(source_job_id="1"), make_job(source_job_id="2", company="B")]})
     scored, stats = orchestrator.run_pipeline()
     assert len(scored) == 2 and not resolved and stats["resolve_deadline_hit"] is True
+
+
+JD = "Requirements:\n- Python, FastAPI, PostgreSQL, Docker, Redis, Celery"
+
+
+def test_pipeline_keeps_only_the_cap_and_ranks_priority_cities_first(monkeypatch):
+    jobs = [make_job(source_job_id=str(i), company=f"Co{i}", location="Delhi", jd_raw_text=JD) for i in range(5)]
+    jobs.append(make_job(source_job_id="pune", company="Pune Co", location="Pune", jd_raw_text=JD))
+    _patch_sources(monkeypatch, {"adzuna": jobs})
+    monkeypatch.setattr(url_resolver, "upgrade_job_if_possible", lambda j: j)
+    scored, stats = orchestrator.run_pipeline(limit=3)
+    selected = [j for j in scored if j["passes"]]
+    assert len(selected) == 3 and "pune" in {j["source_job_id"] for j in selected}
+    assert stats["passed"] == 6 and stats["selected"] == 3 and stats["deferred_over_cap"] == 3
+
+
+def test_pipeline_default_cap_is_max_jobs_per_run(monkeypatch):
+    monkeypatch.setattr(settings, "max_jobs_per_run", 2)
+    jobs = [make_job(source_job_id=str(i), company=f"Co{i}", jd_raw_text=JD) for i in range(4)]
+    _patch_sources(monkeypatch, {"adzuna": jobs})
+    monkeypatch.setattr(url_resolver, "upgrade_job_if_possible", lambda j: j)
+    scored, stats = orchestrator.run_pipeline()
+    assert sum(j["passes"] for j in scored) == 2 and stats["deferred_over_cap"] == 2
+
+
+def test_pipeline_skips_jobs_already_in_the_database(monkeypatch):
+    jobs = [make_job(source_job_id=str(i), company=f"Co{i}", jd_raw_text=JD) for i in range(3)]
+    _patch_sources(monkeypatch, {"adzuna": jobs})
+    monkeypatch.setattr(url_resolver, "upgrade_job_if_possible", lambda j: j)
+    scored, stats = orchestrator.run_pipeline(is_known=lambda j: j["source_job_id"] == "1")
+    assert {j["source_job_id"] for j in scored} == {"0", "2"} and stats["already_seen"] == 1
+
+
+def test_pipeline_does_not_re_resolve_jobs_read_straight_from_an_ats(monkeypatch):
+    def boom(job):
+        raise AssertionError("board jobs are already canonical")
+
+    monkeypatch.setattr(url_resolver, "upgrade_job_if_possible", boom)
+    _patch_sources(monkeypatch, {"company_boards": [make_job(source=SourcePlatform.greenhouse, jd_raw_text=JD)]})
+    scored, _ = orchestrator.run_pipeline()
+    assert scored[0]["passes"]
+
+
+def test_pipeline_filters_old_and_out_of_range_jobs_before_scoring(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    old = make_job(source_job_id="old", company="A", jd_raw_text=JD, posted_at=now - timedelta(days=30))
+    abroad = make_job(source_job_id="uk", company="B", jd_raw_text=JD, location="London, UK")
+    us_remote = make_job(source_job_id="us", company="C", jd_raw_text=JD, location="Remote", remote=True, remote_region="USA")
+    fresh = make_job(source_job_id="ok", company="D", jd_raw_text=JD, posted_at=now - timedelta(days=2))
+    _patch_sources(monkeypatch, {"adzuna": [old, abroad, us_remote, fresh]})
+    monkeypatch.setattr(url_resolver, "upgrade_job_if_possible", lambda j: j)
+    scored, stats = orchestrator.run_pipeline()
+    assert [j["source_job_id"] for j in scored] == ["ok"]
+    assert stats["rejected_by_filter"] == {"posted": 1, "location": 1, "remote": 1}

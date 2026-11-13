@@ -202,7 +202,9 @@ def job_detail(job_id: str, db: Session = Depends(get_db)):
         "jd_text": ser.clean_jd_text(job.jd_raw_text),
         "apply_type": job.apply_type.value,
         "skill_match_ratio": breakdown.get("skill_match_ratio"),
-        "text_similarity": breakdown.get("text_similarity"),
+        "experience_score": breakdown.get("experience_score"),
+        "experience_required_years": breakdown.get("experience_required_years"),
+        "missing_skills": breakdown.get("missing_skills", []),
         "resume_versions": [ser.resume_summary(v, job.company) for v in versions],
         "thresholds": ser.thresholds(),
     }

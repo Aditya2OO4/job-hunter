@@ -31,6 +31,10 @@ class SourcePlatform(str, enum.Enum):
     workable = "workable"
     linkedin = "linkedin"
     naukri = "naukri"
+    remotive = "remotive"
+    himalayas = "himalayas"
+    jobicy = "jobicy"
+    weworkremotely = "weworkremotely"
     other = "other"
 
 

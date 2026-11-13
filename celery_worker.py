@@ -3,10 +3,10 @@ Celery app + tasks. Run with:
   celery -A celery_worker worker --beat --loglevel=info
 
 This wires the full loop:
-  1. ingest_and_score: pull all sources, resolve ATS upgrades, score, persist
+  1. ingest_and_score: pull all sources, filter, score, keep the best 15 new jobs, persist
   2. tailor_matched_jobs: generate resumes for any 'matched' Application (>=50%)
   3. run_applications: attempt apply for any 'tailored' Application
-Scheduled every 30 min by default - adjust beat_schedule below as desired.
+Ingestion runs every 6 hours; tailoring/applying poll every 15 min. Adjust beat_schedule below.
 """
 import logging
 
@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.locks import task_lock
 from app.ingestion.orchestrator import run_pipeline
-from app.ingestion.persistence import persist_pipeline_results
+from app.ingestion.persistence import make_known_checker, persist_pipeline_results
 from app.tailoring.orchestrator import tailor_for_job
 from app.applying.orchestrator import run_applying_pass
 from app.models.job import JobPosting, Application, ApplicationStatus
@@ -28,9 +28,11 @@ logger = logging.getLogger(__name__)
 celery_app = Celery("job_hunter", broker=settings.redis_url, backend=settings.redis_url)
 
 celery_app.conf.beat_schedule = {
-    "ingest-and-score-every-30-min": {
+    # Each run keeps at most MAX_JOBS_PER_RUN (15) new jobs, so a few runs a day
+    # is plenty and keeps the Groq token budget safe.
+    "ingest-and-score-every-6-hours": {
         "task": "celery_worker.ingest_and_score",
-        "schedule": crontab(minute="*/30"),
+        "schedule": crontab(minute=0, hour="*/6"),
     },
     "tailor-matched-jobs-every-15-min": {
         "task": "celery_worker.tailor_matched_jobs",
@@ -51,9 +53,9 @@ def ingest_and_score():
     with task_lock("ingest_and_score") as acquired:
         if not acquired:
             return {"skipped": "already running"}
-        scored_jobs, stats = run_pipeline()
         db = SessionLocal()
         try:
+            scored_jobs, stats = run_pipeline(is_known=make_known_checker(db))
             summary = {**persist_pipeline_results(db, scored_jobs), "pipeline": stats}
             logger.info(f"ingest_and_score summary: {summary}")
             return summary
@@ -62,7 +64,7 @@ def ingest_and_score():
 
 
 @celery_app.task(name="celery_worker.tailor_matched_jobs")
-def tailor_matched_jobs(limit: int = 50):
+def tailor_matched_jobs(limit: int = settings.max_jobs_per_run):
     with task_lock("tailor_matched_jobs") as acquired:
         if not acquired:
             return {"skipped": "already running"}

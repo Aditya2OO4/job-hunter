@@ -45,8 +45,9 @@ def normalize_job(raw: dict) -> dict:
         "apply_type": ApplyType.link_only,
         "title": raw.get("position", ""),
         "company": raw.get("company", "Unknown"),
-        "location": raw.get("location", "Remote"),
+        "location": raw.get("location") or "Remote",
         "remote": True,  # RemoteOK is remote-only by definition
+        "remote_region": raw.get("location") or "",
         "jd_raw_text": jd_text,
         "posted_at": _parse_date(raw.get("date")),
     }

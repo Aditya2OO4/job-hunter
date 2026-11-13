@@ -1,4 +1,4 @@
-from app.ingestion.persistence import persist_pipeline_results, upsert_job
+from app.ingestion.persistence import make_known_checker, persist_pipeline_results, upsert_job
 from app.models.job import Application, ApplicationStatus, JobPosting, SourcePlatform
 from tests.conftest import make_job
 
@@ -39,6 +39,16 @@ def test_rerun_demotes_untouched_matched_but_not_tailored(db):
     db.commit()
     upsert_job(db, make_job(passes=False, skip_reason="x"))
     assert db.query(Application).one().status == ApplicationStatus.tailored
+
+
+def test_known_checker_matches_by_source_id_and_by_company_title(db):
+    upsert_job(db, make_job(source_job_id="7"))
+    is_known = make_known_checker(db)
+    assert is_known(make_job(source_job_id="7"))                                   # same source + id
+    assert is_known(make_job(source=SourcePlatform.jooble, source_job_id="other",
+                             company="ACME Inc", title="python developer"))        # same role, other source
+    assert not is_known(make_job(source_job_id="8", company="Elsewhere", title="Data Engineer"))
+    assert not is_known(make_job(source_job_id="9", company="Unknown", title="Python Developer"))  # un-keyable company
 
 
 def test_persist_summary_counts_and_isolates_bad_rows(db):

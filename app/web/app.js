@@ -639,7 +639,8 @@ function jobDrawer(d) {
       <p class="meter-key">The two ticks mark ${pct(d.thresholds.tailor)} (gets a tailored resume) and ${pct(d.thresholds.apply)} (eligible to auto-apply).</p>
       ${d.matched_skills?.length ? `<div class="skills">${d.matched_skills.map((s) => `<span class="skill">${esc(s)}</span>`).join("")}</div>` : `<p class="note-line">No skills from your resume were found in this description.</p>`}
       <dl class="kv"><dt>Skill match</dt><dd>${d.skill_match_ratio != null ? pct(d.skill_match_ratio) : "n/a"}</dd>
-        <dt>Text similarity</dt><dd>${d.text_similarity != null ? pct(d.text_similarity) : "n/a"}</dd>
+        <dt>Experience fit</dt><dd>${d.experience_score != null ? `${pct(d.experience_score)} (asks ${d.experience_required_years}+ yrs)` : "not stated"}</dd>
+        ${d.missing_skills?.length ? `<dt>Missing</dt><dd>${d.missing_skills.map(esc).join(", ")}</dd>` : ""}
         <dt>Found</dt><dd>${esc(fmtFull(d.fetched_at))}</dd>
         ${d.posted_at ? `<dt>Posted</dt><dd>${esc(fmtFull(d.posted_at))}</dd>` : ""}
         ${d.notified_at ? `<dt>You were emailed</dt><dd>${esc(fmtFull(d.notified_at))}</dd>` : ""}</dl>

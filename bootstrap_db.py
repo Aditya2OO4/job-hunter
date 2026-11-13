@@ -16,7 +16,7 @@ from sqlalchemy import inspect, text
 from app.core.db import Base, engine, SessionLocal
 from app.ingestion.dedup import make_dedup_key
 from app.models import job  # noqa - registers models on Base.metadata
-from app.models.job import JobPosting
+from app.models.job import JobPosting, SourcePlatform
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -32,8 +32,26 @@ _ADDED_COLUMNS = [
 ]
 
 
+def _add_missing_enum_values() -> None:
+    """Postgres enums don't grow on their own: add any SourcePlatform members the DB type lacks."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        existing = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'sourceplatform'")
+            )
+        }
+        for member in SourcePlatform:
+            if existing and member.name not in existing:
+                logger.info(f"Adding source '{member.name}' to the sourceplatform enum")
+                conn.execute(text(f"ALTER TYPE sourceplatform ADD VALUE IF NOT EXISTS '{member.name}'"))
+
+
 def _upgrade_existing_tables() -> None:
     """Bring DBs created by older versions up to the current models. Idempotent."""
+    _add_missing_enum_values()
     insp = inspect(engine)
     for table, column, sql_type in _ADDED_COLUMNS:
         if column not in {c["name"] for c in insp.get_columns(table)}:

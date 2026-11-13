@@ -13,3 +13,7 @@ SESSION_NOTES.md
 # Local databases (e.g. demo data)
 *.db
 *.sqlite3
+
+# HTTP cache for the public job APIs and the daily Groq token counter
+.cache/
+groq_usage.json

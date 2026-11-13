@@ -4,38 +4,49 @@ Greenhouse ingestion.
 Greenhouse exposes a public, unauthenticated job board API per company:
   https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs?content=true
 
-There's no global "search all Greenhouse jobs" endpoint - you ingest per company.
-So this module takes a list of company slugs (which you maintain - e.g. companies
-you actually want to apply to) and pulls their open roles.
+There's no global "search all Greenhouse jobs" endpoint - you ingest per company, so
+this is fed by the board list in company_boards.py (and, via url_resolver, by any
+Greenhouse link an aggregator returns).
+
+The list endpoint is cheap without `content` (title, location, dates) and heavy with
+it (every job's full HTML), so board ingestion lists first, filters, and only then
+fetches the descriptions of the few jobs worth reading (fetch_job_detail).
 
 Greenhouse also supports application submission via:
   POST https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs/{job_id}
-(multipart form matching the job's `questions` schema) - this is what the
-`applying` layer will use for ApplyType.api_submit candidates.
+(multipart form matching the job's `questions` schema) - used by the `applying`
+layer for ApplyType.api_submit when ENABLE_API_SUBMIT is on.
 """
-from datetime import datetime
-from typing import Iterable
-
 import logging
+from typing import Iterable
 
 import httpx
 
-from app.models.job import SourcePlatform, ApplyType
+from app.ingestion.common import company_name, parse_dt
+from app.models.job import ApplyType, SourcePlatform
 
 logger = logging.getLogger(__name__)
 
 GREENHOUSE_BASE = "https://boards-api.greenhouse.io/v1/boards"
 
 
-def fetch_company_jobs(company_slug: str) -> list[dict]:
-    """Fetch all open jobs for a single company's Greenhouse board."""
-    url = f"{GREENHOUSE_BASE}/{company_slug}/jobs?content=true"
-    resp = httpx.get(url, timeout=15)
+def fetch_company_jobs(company_slug: str, content: bool = True) -> list[dict]:
+    """All open jobs on a company's board. content=False skips the (large) job descriptions."""
+    url = f"{GREENHOUSE_BASE}/{company_slug}/jobs"
+    resp = httpx.get(url, params={"content": "true" if content else "false"}, timeout=30)
     if resp.status_code != 200:
         logger.warning(f"Greenhouse board '{company_slug}' returned HTTP {resp.status_code}")
         return []
-    data = resp.json()
-    return data.get("jobs", [])
+    return resp.json().get("jobs", [])
+
+
+def fetch_job_detail(company_slug: str, job_id: str | int) -> dict | None:
+    """One job including its HTML description."""
+    resp = httpx.get(f"{GREENHOUSE_BASE}/{company_slug}/jobs/{job_id}", timeout=30)
+    if resp.status_code != 200:
+        logger.warning(f"Greenhouse job {company_slug}/{job_id} returned HTTP {resp.status_code}")
+        return None
+    return resp.json()
 
 
 def normalize_job(company_slug: str, raw: dict) -> dict:
@@ -47,25 +58,17 @@ def normalize_job(company_slug: str, raw: dict) -> dict:
         "apply_url": raw.get("absolute_url", ""),
         "apply_type": ApplyType.api_submit,  # Greenhouse supports programmatic submission
         "title": raw.get("title", ""),
-        "company": company_slug,
+        "company": raw.get("company_name") or company_name(company_slug),
         "location": location,
         "remote": "remote" in location.lower(),
-        "jd_raw_text": raw.get("content", ""),  # HTML - strip in matching stage
-        "posted_at": _parse_date(raw.get("updated_at")),
+        "jd_raw_text": raw.get("content", ""),  # HTML - converted to text in the matching stage
+        # first_published is when it went live; updated_at moves on every edit.
+        "posted_at": parse_dt(raw.get("first_published") or raw.get("updated_at")),
     }
 
 
-def _parse_date(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
 def fetch_jobs_for_companies(company_slugs: Iterable[str]) -> list[dict]:
-    """Pull + normalize jobs across a list of Greenhouse company slugs."""
+    """Pull + normalize jobs (with descriptions) across a list of Greenhouse company slugs."""
     results = []
     for slug in company_slugs:
         raw_jobs = fetch_company_jobs(slug)

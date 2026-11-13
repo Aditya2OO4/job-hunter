@@ -20,10 +20,13 @@ not just a prompt instruction.
 import json
 import logging
 import re
+import time
 
-from groq import Groq
+from groq import Groq, RateLimitError
 
 from app.core.config import settings
+from app.core.llm_budget import budget, estimate_tokens
+from app.matching.skills import to_plain_text
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +80,48 @@ def _extract_number_violations(original: str, rewritten: str) -> list[str]:
     return sorted(set(_NUMBER_RE.findall(rewritten)) - set(_NUMBER_RE.findall(original)))
 
 
+def _retry_after_seconds(error: Exception) -> float:
+    """Groq sends a retry-after header (seconds) with a 429; fall back to a full minute."""
+    try:
+        return min(float(error.response.headers.get("retry-after", 60)), 90.0)
+    except (AttributeError, TypeError, ValueError):
+        return 60.0
+
+
+def _call_groq(user_prompt: str, estimate: int) -> dict:
+    """One rewrite call, paced under the per-minute limits; one retry after a 429. {} on any failure."""
+    client = Groq(api_key=settings.groq_api_key, max_retries=0)  # we do our own pacing, not the SDK's blind retries
+    for attempt in (1, 2):
+        budget.wait_for_capacity(estimate)
+        try:
+            response = client.chat.completions.create(
+                model=settings.llm_model,
+                messages=[
+                    {"role": "system", "content": REWRITE_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.2,
+                max_tokens=settings.llm_max_output_tokens,
+            )
+            usage = getattr(response, "usage", None)
+            budget.record(getattr(usage, "total_tokens", None) or estimate, estimate)
+            raw = response.choices[0].message.content.strip()
+            if raw.startswith("```"):
+                raw = raw.strip("`").lstrip("json").strip()
+            parsed = json.loads(raw)
+            return {item["id"]: item["text"] for item in parsed.get("rewritten", [])}
+        except RateLimitError as e:
+            wait = _retry_after_seconds(e)
+            logger.warning(f"Groq rate limit hit (attempt {attempt}); retry-after {wait:.0f}s")
+            if attempt == 2:
+                break
+            time.sleep(wait)
+        except Exception as e:
+            logger.warning(f"LLM rewrite failed ({e}) - falling back to original bullet text")
+            break
+    return {}
+
+
 def rewrite_bullets(bullets: list[dict], jd_text: str) -> dict:
     """
     bullets: list of {"id": ..., "text": ...} dicts (already selected, factual)
@@ -94,33 +139,28 @@ def rewrite_bullets(bullets: list[dict], jd_text: str) -> dict:
     if not bullets:
         return {}
 
-    client = Groq(api_key=settings.groq_api_key)
+    original_map = {b["id"]: b["text"] for b in bullets}
+    # Plain text, not HTML: tags are pure token waste, and the cap keeps one call small.
+    plain_jd = re.sub(r"\s+", " ", to_plain_text(jd_text)).strip()[: settings.llm_jd_chars]
+    if len(plain_jd) < 150:
+        logger.info("Job description too short to tailor against - using original bullets, no LLM call")
+        return original_map
 
     bullet_payload = [{"id": b["id"], "text": b["text"]} for b in bullets]
-    user_prompt = (
-        f"Job description:\n{jd_text[:3000]}\n\n"
-        f"Bullets to rephrase:\n{json.dumps(bullet_payload, indent=2)}"
-    )
+    # Compact JSON: indent=2 would add ~15% more input tokens for nothing.
+    user_prompt = f"Job description:\n{plain_jd}\n\nBullets to rephrase:\n{json.dumps(bullet_payload, separators=(',', ':'))}"
 
-    rewritten_map = {}
-    try:
-        response = client.chat.completions.create(
-            model=settings.llm_model,
-            messages=[
-                {"role": "system", "content": REWRITE_SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.2,
-            max_tokens=2000,
+    estimate = estimate_tokens(REWRITE_SYSTEM_PROMPT, user_prompt) + estimate_tokens(
+        json.dumps(bullet_payload)
+    )  # output is roughly as long as the bullets it rewrites
+    if not budget.can_spend(estimate):
+        logger.warning(
+            f"Daily Groq token budget spent ({budget.used_today()['tokens']}/{settings.groq_daily_token_budget}) "
+            "- using original bullets, no LLM call"
         )
-        raw = response.choices[0].message.content.strip()
-        if raw.startswith("```"):
-            raw = raw.strip("`").lstrip("json").strip()
-        parsed = json.loads(raw)
-        rewritten_map = {item["id"]: item["text"] for item in parsed.get("rewritten", [])}
-    except Exception as e:
-        logger.warning(f"LLM rewrite failed ({e}) - falling back to original bullet text")
-        rewritten_map = {}
+        return original_map
+
+    rewritten_map = _call_groq(user_prompt, estimate)
 
     # Hard validation pass: reject any rewrite that fabricated a technology
     final = {}

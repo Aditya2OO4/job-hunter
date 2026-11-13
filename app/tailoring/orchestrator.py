@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.job import JobPosting, ResumeVersion, Application, ApplicationStatus
-from app.tailoring.bullet_selector import select_bullets_for_job
+from app.tailoring.bullet_selector import _bullet_relevance, _norm, select_bullets_for_job
 from app.tailoring.llm_rewriter import rewrite_bullets
 from app.tailoring.pdf_generator import generate_resume_pdf
 
@@ -32,7 +32,12 @@ def tailor_for_job(db: Session, job: JobPosting) -> ResumeVersion | None:
         for entry in section:
             all_bullets.extend(entry["bullets"])
 
-    rewritten_map = rewrite_bullets(all_bullets, job.jd_raw_text)
+    # Only the bullets most relevant to this JD go to the LLM (the whole resume is ~21 bullets,
+    # ~4k tokens a call); the rest keep the candidate's own wording. Ties keep resume order.
+    jd_skills = {_norm(s) for s in matched_skills}
+    ranked = sorted(all_bullets, key=lambda b: _bullet_relevance(b, jd_skills), reverse=True)
+    rewritten_map = {b["id"]: b["text"] for b in all_bullets}
+    rewritten_map.update(rewrite_bullets(ranked[: settings.llm_max_bullets], job.jd_raw_text))
 
     pdf_path = generate_resume_pdf(selected_sections, rewritten_map)
 

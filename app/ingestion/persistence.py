@@ -22,6 +22,25 @@ def _to_naive_utc(value: datetime | None) -> datetime | None:
     return value
 
 
+def make_known_checker(db: Session):
+    """
+    Returns is_known(job) -> bool: True if the job is already in the DB, either under the
+    same (source, source_job_id) or as the same company+title seen via another source.
+    One query up front, so repeat runs only ever score postings they haven't seen.
+    """
+    rows = db.query(JobPosting.source, JobPosting.source_job_id, JobPosting.dedup_key).all()
+    ids = {(source, source_job_id) for source, source_job_id, _ in rows}
+    keys = {key for _, _, key in rows if key}
+
+    def is_known(job: dict) -> bool:
+        if (job["source"], job.get("source_job_id")) in ids:
+            return True
+        key = make_dedup_key(job.get("company", ""), job.get("title", ""))
+        return key is not None and key in keys
+
+    return is_known
+
+
 def _skip_detail(job: dict) -> str:
     return job.get("skip_reason") or f"Below {settings.min_match_score_to_tailor:.0%} match threshold"
 
