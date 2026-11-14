@@ -19,7 +19,9 @@ from sqlalchemy.orm import Session, aliased
 
 from app.api import serializers as ser
 from app.core.db import get_db
-from app.models.job import Application, ApplicationStatus, JobPosting, ResumeVersion, SourcePlatform
+from app.models.job import (
+    Application, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion, SourcePlatform,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -361,6 +363,49 @@ def export_applications(db: Session = Depends(get_db)):
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="applications.csv"'},
     )
+
+
+# ---------------------------------------------------------------- pulls
+
+BUCKETS = ("selected", "over_cap", "below")
+
+
+@router.get("/pulls")
+def list_pulls(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    """Pipeline runs, newest first, with how many in-field jobs each one found."""
+    total = db.query(func.count(PullRun.id)).scalar() or 0
+    runs = db.query(PullRun).order_by(PullRun.started_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    counts: dict[str, dict[str, int]] = {r.id: {b: 0 for b in BUCKETS} for r in runs}
+    for run_id, bucket, n in (
+        db.query(PullRunJob.run_id, PullRunJob.bucket, func.count())
+        .filter(PullRunJob.run_id.in_(counts))
+        .group_by(PullRunJob.run_id, PullRunJob.bucket)
+    ):
+        counts[run_id][bucket] = n
+    return {
+        "items": [ser.pull_run(r, counts[r.id]) for r in runs],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@router.get("/pulls/{run_id}")
+def pull_detail(run_id: str, db: Session = Depends(get_db)):
+    run = db.get(PullRun, run_id)
+    if not run:
+        raise HTTPException(404, "Pull not found")
+    rows = (
+        db.query(PullRunJob, Application.status)
+        .outerjoin(Application, Application.job_posting_id == PullRunJob.job_posting_id)
+        .filter(PullRunJob.run_id == run_id)
+        .order_by(PullRunJob.match_score.desc().nulls_last(), PullRunJob.company)
+        .all()
+    )
+    counts = {b: 0 for b in BUCKETS}
+    for row, _ in rows:
+        counts[row.bucket] = counts.get(row.bucket, 0) + 1
+    return {**ser.pull_run(run, counts), "jobs": [ser.pull_job(row, status) for row, status in rows]}
 
 
 # ---------------------------------------------------------------- resumes

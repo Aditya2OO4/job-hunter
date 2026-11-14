@@ -119,3 +119,43 @@ class Application(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     job_posting: Mapped["JobPosting"] = relationship(back_populates="applications")
+
+
+class PullRun(Base):
+    """One run of the pipeline: when it happened and the counts it produced."""
+    __tablename__ = "pull_runs"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    jobs: Mapped[list["PullRunJob"]] = relationship(back_populates="run", cascade="all, delete-orphan")
+
+
+class PullRunJob(Base):
+    """
+    A job that survived the role / place / age / experience filters in one run.
+    Kept for manual review whether or not it was picked for tailoring, so it holds
+    its own snapshot (no JD text) and only links to job_postings when the job was saved there.
+    """
+    __tablename__ = "pull_run_jobs"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    run_id: Mapped[str] = mapped_column(String, ForeignKey("pull_runs.id"), nullable=False, index=True)
+    job_posting_id: Mapped[str] = mapped_column(String, ForeignKey("job_postings.id"), nullable=True)
+
+    # "selected" = one of the top jobs kept for tailoring, "over_cap" = passed but beyond the cap,
+    # "below" = in your field but under the match threshold.
+    bucket: Mapped[str] = mapped_column(String, nullable=False)
+    source: Mapped[str] = mapped_column(String, nullable=False)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    company: Mapped[str] = mapped_column(String, nullable=False)
+    location: Mapped[str] = mapped_column(String, nullable=True)
+    remote: Mapped[bool] = mapped_column(default=False)
+    apply_url: Mapped[str] = mapped_column(String, nullable=False)
+    posted_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    match_score: Mapped[float] = mapped_column(Float, nullable=True)
+    matched_skills: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, nullable=True)  # why it is not "selected"
+
+    run: Mapped["PullRun"] = relationship(back_populates="jobs")

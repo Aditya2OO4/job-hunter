@@ -31,6 +31,7 @@ const APPLIED_STATES = ["auto_applied", "applied_confirmed"];
 
 const TABS = [
   { id: "overview", label: "Overview" },
+  { id: "pulls", label: "Pulls" },
   { id: "action", label: "Needs action", view: "needs_action" },
   { id: "applied", label: "Applied", view: "applied" },
   { id: "jobs", label: "All jobs", view: "all" },
@@ -56,7 +57,10 @@ const DEFAULT_SORT = {
   action: ["score", "desc"],
   applied: ["applied", "desc"],
 };
-const SOURCE_LABEL = { adzuna: "Adzuna", jooble: "Jooble", remoteok: "RemoteOK", greenhouse: "Greenhouse", lever: "Lever" };
+const SOURCE_LABEL = {
+  adzuna: "Adzuna", jooble: "Jooble", remoteok: "RemoteOK", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
+  remotive: "Remotive", himalayas: "Himalayas", jobicy: "Jobicy", weworkremotely: "We Work Remotely",
+};
 const SOURCES = Object.keys(SOURCE_LABEL);
 const srcName = (s) => SOURCE_LABEL[s] || s;
 const PAGE_SIZE = 25;
@@ -204,6 +208,7 @@ async function renderTab(tab, params) {
   document.title = `${TABS.find((t) => t.id === tab).label} - Job Hunter`;
   if (tab === "overview") return renderOverview();
   if (tab === "resumes") return renderResumes(params);
+  if (tab === "pulls") return renderPulls();
   return renderJobs(tab, params);
 }
 
@@ -507,6 +512,101 @@ async function loadResumes() {
     <div class="pager"><span>Showing ${first} to ${last} of ${data.total}</span><span class="btns">
       <button class="btn btn-sm" data-action="page" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
       <button class="btn btn-sm" data-action="page" data-page="${page + 1}" ${last >= data.total ? "disabled" : ""}>Next</button></span></div>`;
+}
+
+/* ---------------------------------------------------------------- pulls tab */
+
+// Every job a run found in your field, so you can check and apply by hand;
+// only the "picked" ones get a tailored resume.
+const BUCKET = {
+  selected: { label: "Picked for tailoring", cls: "ready" },
+  over_cap: { label: "Passed, over the cap", cls: "idle" },
+  below: { label: "Under match threshold", cls: "idle" },
+};
+
+function renderPulls() {
+  const { params } = readHash();
+  return params.get("run") ? loadPullDetail(params.get("run")) : loadPullList();
+}
+
+async function loadPullList() {
+  const mine = ++state.seq;
+  $("#view").innerHTML = `<div class="view-head"><div><h2 class="view-title">Pulls</h2>
+    <p class="view-lede">Each pull of new jobs, with every job it found in your field. Open one to read the list and apply by hand.</p></div></div>
+    <div id="list" aria-live="polite"></div>`;
+  const data = await api("/pulls?page_size=50");
+  if (mine !== state.seq) return;
+  const list = $("#list");
+  if (!list) return;
+  if (!data.items.length) {
+    list.innerHTML = `<div class="table-wrap"><div class="empty"><strong>No pulls recorded yet</strong>
+      <p>Run <code>python -m scripts.pull_jobs</code> or wait for the scheduled pull. Each run shows up here.</p></div></div>`;
+    return;
+  }
+  const rows = data.items
+    .map(
+      (r) => `<tr data-action="open-pull" data-id="${esc(r.id)}" tabindex="0">
+        <td><div class="job-title">${esc(fmtFull(r.started_at))}</div><div class="job-sub"><span>${esc(rel(r.started_at))}</span></div></td>
+        <td>${r.total}</td>
+        <td>${r.counts.selected}</td>
+        <td class="hide-sm">${r.counts.over_cap}</td>
+        <td class="hide-sm">${r.counts.below}</td>
+        <td class="hide-sm">${r.pulled ?? ""}</td>
+      </tr>`
+    )
+    .join("");
+  list.innerHTML = `<div class="table-wrap"><table><thead><tr>
+    <th scope="col">Pulled at</th><th scope="col">In your field</th><th scope="col">Picked for tailoring</th>
+    <th scope="col" class="hide-sm">Passed, over the cap</th><th scope="col" class="hide-sm">Under threshold</th><th scope="col" class="hide-sm">Fetched in all</th>
+    </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+async function loadPullDetail(runId) {
+  const mine = ++state.seq;
+  const run = await api(`/pulls/${encodeURIComponent(runId)}`);
+  if (mine !== state.seq) return;
+  state.pull = run;
+  renderPullDetail();
+}
+
+function renderPullDetail() {
+  const run = state.pull;
+  if (!run || !$("#view")) return;
+  const { params } = readHash();
+  const group = BUCKET[params.get("group")] ? params.get("group") : "";
+  const jobs = run.jobs.filter((j) => !group || j.bucket === group);
+  const pill = (value, label, n) =>
+    `<button class="btn btn-sm ${group === value ? "btn-primary" : ""}" data-action="pull-group" data-group="${value}" aria-pressed="${group === value}">${esc(label)} ${n}</button>`;
+
+  const rows = jobs
+    .map((j) => {
+      const link = safeUrl(j.apply_url);
+      const open = j.job_id ? `data-action="open-job" data-id="${esc(j.job_id)}" tabindex="0"` : "";
+      return `<tr ${open}>
+        <td><div class="job-title">${esc(j.title)}</div><div class="job-sub">${jobSub(j)}</div>${
+          j.note ? `<div class="job-sub"><span>${esc(j.note)}</span></div>` : ""
+        }</td>
+        <td class="date">${j.posted_at ? timeTag(j.posted_at, fmtDay(j.posted_at)) : '<span class="none">Unknown</span>'}</td>
+        <td>${meter(j.score)}</td>
+        <td><span class="chip chip-${BUCKET[j.bucket].cls}">${esc(BUCKET[j.bucket].label)}</span>${
+          j.status ? `<div class="job-sub">${chip(j.status)}</div>` : ""
+        }</td>
+        <td>${link ? `<a class="btn btn-sm btn-primary" data-action="none" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ""}</td>
+      </tr>`;
+    })
+    .join("");
+
+  $("#view").innerHTML = `<div class="view-head"><div>
+      <p class="muted"><a href="#/pulls">All pulls</a></p>
+      <h2 class="view-title">Pull of ${esc(fmtFull(run.started_at))}</h2>
+      <p class="view-lede">${run.total} jobs in your field out of ${run.pulled ?? "?"} fetched. Only the picked ones get a tailored resume; apply to the rest from their posting.</p></div></div>
+    <div class="filters">${pill("", "All", run.total)}${pill("selected", "Picked for tailoring", run.counts.selected)}${pill(
+      "over_cap", "Passed, over the cap", run.counts.over_cap)}${pill("below", "Under threshold", run.counts.below)}</div>
+    ${
+      jobs.length
+        ? `<div class="table-wrap"><table><thead><tr><th scope="col">Job</th><th scope="col">Posted</th><th scope="col">Match</th><th scope="col">Group</th><th scope="col"></th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<div class="table-wrap"><div class="empty"><strong>No jobs in this group</strong></div></div>`
+    }`;
 }
 
 /* ---------------------------------------------------------------- drawer */
@@ -819,6 +919,7 @@ async function refresh() {
   const { tab } = readHash();
   if (tab === "overview") await renderOverview();
   else if (tab === "resumes") await loadResumes();
+  else if (tab === "pulls") await renderPulls();
   else await loadList();
   await refreshDrawer();
 }
@@ -842,6 +943,19 @@ const handlers = {
     state.preview = false;
     navigateDrawer("resume", el.dataset.id);
   },
+  "open-pull": (el) => {
+    const params = new URLSearchParams({ run: el.dataset.id });
+    writeHash("pulls", params);
+  },
+  "pull-group": (el) => {
+    const { tab, params } = readHash();
+    if (el.dataset.group) params.set("group", el.dataset.group);
+    else params.delete("group");
+    writeHash(tab, params, { replace: true });
+    state.listKey = listKeyOf(tab, params);
+    renderPullDetail();
+  },
+  none: () => {}, // links inside clickable rows: let the browser follow them, don't open the drawer
   "close-drawer": () => navigateDrawer(),
   "close-dialog": () => $("#dialog").close(),
   "toggle-preview": () => {

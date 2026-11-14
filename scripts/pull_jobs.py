@@ -87,13 +87,19 @@ def main() -> int:
             is_known = make_known_checker(db)
 
     print(f"Pulling jobs (keeping at most {args.limit}, posted within {settings.max_job_age_days} days)...")
-    jobs, stats = run_pipeline(is_known=is_known, limit=args.limit)
+    listing: list = []
+    jobs, stats = run_pipeline(is_known=is_known, limit=args.limit, listing=listing)
 
     summary = {"pipeline": stats}
     if db is not None:
-        from app.ingestion.persistence import persist_pipeline_results
+        from app.ingestion.persistence import persist_pipeline_results, record_pull_run
 
         summary["saved"] = persist_pipeline_results(db, jobs)
+        run = record_pull_run(db, stats, listing)
+        summary["pull_page"] = (
+            f"{len(listing)} jobs listed on the dashboard's Pulls tab (run {run.id[:8]}); "
+            f"{stats['selected']} picked for tailoring"
+        )
 
         if args.tailor:
             from celery_worker import _tailor_matched_jobs
@@ -109,12 +115,16 @@ def main() -> int:
         return 0
 
     print_jobs(jobs)
+    by_bucket = {b: sum(1 for e in listing if e["bucket"] == b) for b in ("selected", "over_cap", "below")}
+    print(f"\nIn your field this run: {len(listing)} jobs "
+          f"({by_bucket['selected']} picked for tailoring, {by_bucket['over_cap']} more that passed, "
+          f"{by_bucket['below']} under the match threshold) - all of them are on the Pulls tab.")
     if args.explain:
         print_explanations(jobs)
     print("\nRun summary")
     for key, value in stats.items():
         print(f"  {key}: {value}")
-    for key in ("saved", "tailoring", "groq_tokens_used_this_run", "groq_tokens_left_today"):
+    for key in ("saved", "pull_page", "tailoring", "groq_tokens_used_this_run", "groq_tokens_left_today"):
         if key in summary:
             print(f"  {key}: {summary[key]}")
     if args.dry_run:

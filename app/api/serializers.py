@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.matching.scorer import load_resume_master
-from app.models.job import Application, ApplicationStatus, JobPosting, ResumeVersion
+from app.models.job import Application, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion
 from app.tailoring.pdf_generator import OUTPUT_DIR
 
 APPLIED_STATUSES = (ApplicationStatus.auto_applied, ApplicationStatus.applied_confirmed)
@@ -95,6 +95,38 @@ def job_row(job: JobPosting, app: Application | None, rv: ResumeVersion | None, 
         "applied_at": iso(app.applied_at) if app else None,
         "notified_at": iso(app.notified_at) if app else None,
         "resume": resume_summary(rv, rv_company),
+    }
+
+
+def pull_run(run: PullRun, counts: dict) -> dict:
+    stats = run.stats or {}
+    return {
+        "id": run.id,
+        "started_at": iso(run.started_at),
+        "counts": counts,
+        "total": sum(counts.values()),
+        "pulled": stats.get("pulled"),
+        "rejected_by_filter": stats.get("rejected_by_filter", {}),
+        "per_source": stats.get("per_source", {}),
+    }
+
+
+def pull_job(row: PullRunJob, status: ApplicationStatus | None) -> dict:
+    return {
+        "id": row.id,
+        "job_id": row.job_posting_id,  # set when the job was saved, so it has a detail drawer
+        "bucket": row.bucket,
+        "title": row.title,
+        "company": row.company,
+        "location": row.location,
+        "remote": bool(row.remote),
+        "source": row.source,
+        "apply_url": row.apply_url,
+        "posted_at": iso(row.posted_at),
+        "score": row.match_score,
+        "matched_skills": row.matched_skills or [],
+        "note": row.note,
+        "status": status.value if status else None,
     }
 
 

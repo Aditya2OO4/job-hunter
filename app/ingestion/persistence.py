@@ -2,6 +2,7 @@
 Persistence: writes scored job dicts (from orchestrator.run_pipeline) into Postgres,
 deduplicating on (source, source_job_id) via the DB unique constraint.
 """
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -10,7 +11,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.ingestion.dedup import make_dedup_key
-from app.models.job import JobPosting, ApplicationStatus, Application
+from app.models.job import (
+    JobPosting, ApplicationStatus, Application, PullRun, PullRunJob, SourcePlatform,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +148,39 @@ def upsert_job(db: Session, job: dict) -> tuple[JobPosting | None, str]:
     db.commit()
 
     return posting, "new"
+
+
+def record_pull_run(db: Session, stats: dict, listing: list[dict]) -> PullRun:
+    """
+    Save this run's full review list (see run_pipeline's `listing`) so the Pulls page can
+    show every relevant job found at that date and time. Call after persist_pipeline_results
+    so jobs that were saved can be linked to their job_postings row.
+    """
+    saved = {
+        (source, source_job_id): job_id
+        for job_id, source, source_job_id in db.query(
+            JobPosting.id, JobPosting.source, JobPosting.source_job_id
+        ).filter(JobPosting.source_job_id.in_([e["source_job_id"] for e in listing if e.get("source_job_id")]))
+    }
+    run = PullRun(started_at=datetime.utcnow(), stats=json.loads(json.dumps(stats, default=str)))
+    for e in listing:
+        run.jobs.append(PullRunJob(
+            job_posting_id=saved.get((SourcePlatform(e["source"]), e.get("source_job_id"))),
+            bucket=e["bucket"],
+            source=e["source"],
+            title=e["title"],
+            company=e["company"],
+            location=e.get("location"),
+            remote=e.get("remote", False),
+            apply_url=e["apply_url"],
+            posted_at=_to_naive_utc(e.get("posted_at")),
+            match_score=e.get("match_score"),
+            matched_skills=e.get("matched_skills", []),
+            note=e.get("note"),
+        ))
+    db.add(run)
+    db.commit()
+    return run
 
 
 def persist_pipeline_results(db: Session, scored_jobs: list[dict]) -> dict:

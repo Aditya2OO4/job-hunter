@@ -1,4 +1,5 @@
 from app.applying import api_submitters, browser_autofill, orchestrator
+from app.applying import candidate as candidate_module
 from app.applying.candidate import get_candidate
 from app.core import locks
 from app.core.config import settings
@@ -73,14 +74,29 @@ def test_failed_autofill_falls_back_to_manual_needed(db, monkeypatch):
     assert app_row.status == ApplicationStatus.manual_needed
 
 
-def test_candidate_drops_placeholder_linkedin_and_uses_fallback_email():
+def _placeholder_candidate(monkeypatch):
+    """A resume_master.json candidate block with no email and a placeholder LinkedIn (the real file has both filled in)."""
+    monkeypatch.setattr(candidate_module, "load_resume_master", lambda: {
+        "candidate": {"name": "Aditya Sunil Nalla", "phone": "+91 1", "linkedin": "LinkedIn", "github": "https://github.com/x"}
+    })
+
+
+def test_candidate_drops_placeholder_linkedin_and_uses_fallback_email(monkeypatch):
+    _placeholder_candidate(monkeypatch)
     c = get_candidate()
-    assert c.linkedin is None            # resume_master.json has the placeholder "LinkedIn"
+    assert c.linkedin is None            # "LinkedIn" is not a URL
     assert c.email == "me@example.com"   # NOTIFY_EMAIL_TO fallback
     assert (c.first_name, c.last_name) == ("Aditya", "Sunil Nalla")
 
 
+def test_candidate_reads_email_and_linkedin_from_resume_master():
+    c = get_candidate()
+    assert c.email == "naditya1412@gmail.com"
+    assert c.linkedin == "https://www.linkedin.com/in/aditya-nalla-393709256/"
+
+
 def test_api_submitters_use_candidate_fields(monkeypatch, tmp_path):
+    _placeholder_candidate(monkeypatch)
     pdf = tmp_path / "r.pdf"
     pdf.write_bytes(b"%PDF")
     sent = {}

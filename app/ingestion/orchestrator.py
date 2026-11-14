@@ -83,8 +83,33 @@ def _rank_key(job: dict) -> float:
     return job["match_score"] + (PRIORITY_BONUS if is_priority_location(job) else 0.0)
 
 
+def _listing_entry(job: dict, bucket: str) -> dict:
+    """What the Pulls page shows for one job (no JD text)."""
+    note = None
+    if bucket == "over_cap":
+        note = "Passed every filter, but past this run's cap, so it gets no tailored resume"
+    elif bucket == "below":
+        note = job.get("skip_reason")
+    return {
+        "bucket": bucket,
+        "source": job["source"].value,
+        "source_job_id": job.get("source_job_id"),
+        "title": job["title"],
+        "company": job["company"],
+        "location": job.get("location"),
+        "remote": bool(job.get("remote")),
+        "apply_url": job["apply_url"],
+        "posted_at": job.get("posted_at"),
+        "match_score": job["match_score"],
+        "matched_skills": job["match_breakdown"].get("matched_skills", []),
+        "note": note,
+    }
+
+
 def run_pipeline(
-    is_known: Callable[[dict], bool] | None = None, limit: int | None = None
+    is_known: Callable[[dict], bool] | None = None,
+    limit: int | None = None,
+    listing: list | None = None,
 ) -> tuple[list[dict], dict]:
     """
     Full pipeline. Returns (scored_jobs, stats).
@@ -93,6 +118,10 @@ def run_pipeline(
     most `limit`, default MAX_JOBS_PER_RUN) plus a few near-misses saved as 'skipped' with
     their reason. Jobs rejected by the cheap filters, jobs below NEAR_MISS_FLOOR and
     passing jobs beyond the cap are only counted in stats.
+
+    If `listing` is given it is filled with one entry per job that survived the fit
+    filters (role, place, age, experience), best first, whatever its bucket - so every
+    relevant job of the run can be reviewed by hand, not only the capped few.
     """
     started = time.monotonic()
     limit = settings.max_jobs_per_run if limit is None else limit
@@ -116,7 +145,7 @@ def run_pipeline(
         else:
             rejected[reason_kind(reason)] += 1
 
-    passing, near_misses = [], []
+    passing, near_misses, in_field = [], [], []
     deadline_hit = False
     for job in candidates:
         # Resolving ATS upgrades is the only slow step (network per board). Past
@@ -133,6 +162,8 @@ def run_pipeline(
 
         # Years can be stated only in the full JD, which we may only now have.
         fit_ok, fit_reason = check_fit(job)
+        if fit_ok:
+            in_field.append(job)
         if scoring["passes_threshold"] and fit_ok:
             job["passes"], job["skip_reason"] = True, None
             passing.append(job)
@@ -156,6 +187,12 @@ def run_pipeline(
     near_misses.sort(key=lambda j: j["match_score"], reverse=True)
     near_misses = near_misses[: settings.max_near_misses_saved]
 
+    if listing is not None:
+        selected_ids = {id(j) for j in selected}
+        for job in sorted(in_field, key=_rank_key, reverse=True):
+            bucket = "selected" if id(job) in selected_ids else "over_cap" if job["passes"] else "below"
+            listing.append(_listing_entry(job, bucket))
+
     stats = {
         "per_source": per_source,
         "pulled": len(raw_jobs),
@@ -163,6 +200,7 @@ def run_pipeline(
         "already_seen": already_seen,
         "rejected_by_filter": dict(rejected),
         "scored": len(candidates),
+        "in_field": len(in_field),
         "passed": len(passing),
         "selected": len(selected),
         "deferred_over_cap": len(deferred),

@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.locks import task_lock
 from app.ingestion.orchestrator import run_pipeline
-from app.ingestion.persistence import make_known_checker, persist_pipeline_results
+from app.ingestion.persistence import make_known_checker, persist_pipeline_results, record_pull_run
 from app.tailoring.orchestrator import tailor_for_job
 from app.applying.orchestrator import run_applying_pass
 from app.models.job import JobPosting, Application, ApplicationStatus
@@ -55,8 +55,10 @@ def ingest_and_score():
             return {"skipped": "already running"}
         db = SessionLocal()
         try:
-            scored_jobs, stats = run_pipeline(is_known=make_known_checker(db))
+            listing: list = []
+            scored_jobs, stats = run_pipeline(is_known=make_known_checker(db), listing=listing)
             summary = {**persist_pipeline_results(db, scored_jobs), "pipeline": stats}
+            summary["pull_run_id"] = record_pull_run(db, stats, listing).id
             logger.info(f"ingest_and_score summary: {summary}")
             return summary
         finally:

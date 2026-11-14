@@ -44,11 +44,10 @@ def test_split_name_fields_filled_and_unrelated_fields_untouched(page, tmp_path)
     v = _values(page)
     assert v["first_name"] == "Aditya" and v["last_name"] == "Sunil Nalla"
     assert v["company_name"] == "" and v["username"] == ""   # old 'name*=name' selector hit these
-    assert v["email"] == "me@example.com" and v["phone"].startswith("+91")
+    assert v["email"] == "naditya1412@gmail.com" and v["phone"].startswith("+91")
     assert "resume" in filled and "email" in filled
     assert page.evaluate("document.querySelector('input[type=file]').files.length") == 1
-    # linkedin in resume_master.json is a placeholder, so it must not be typed in
-    assert v["urls[LinkedIn]"] == ""
+    assert v["urls[LinkedIn]"] == "https://www.linkedin.com/in/aditya-nalla-393709256/"
 
 
 def test_single_full_name_field(page, tmp_path):
