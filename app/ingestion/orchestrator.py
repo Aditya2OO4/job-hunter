@@ -19,7 +19,7 @@ from typing import Callable
 from app.core.config import settings
 from app.ingestion import adzuna, company_boards, jooble, remote_boards, remoteok, url_resolver
 from app.ingestion.dedup import make_dedup_key
-from app.matching.filters import check_fit, is_priority_location, reason_kind
+from app.matching.filters import check_fit, is_priority_location, reason_kind, title_family
 from app.matching.scorer import score_job
 from app.models.job import SourcePlatform
 
@@ -120,8 +120,9 @@ def run_pipeline(
     passing jobs beyond the cap are only counted in stats.
 
     If `listing` is given it is filled with one entry per job that survived the fit
-    filters (role, place, age, experience), best first, whatever its bucket - so every
-    relevant job of the run can be reviewed by hand, not only the capped few.
+    filters (role, place, age, experience) and is on target - a target title, or a
+    generic title that cleared the match threshold - best first, whatever its bucket, so
+    every relevant job of the run can be reviewed by hand, not only the capped few.
     """
     started = time.monotonic()
     limit = settings.max_jobs_per_run if limit is None else limit
@@ -162,7 +163,9 @@ def run_pipeline(
 
         # Years can be stated only in the full JD, which we may only now have.
         fit_ok, fit_reason = check_fit(job)
-        if fit_ok:
+        # The review list is for your roles: a target title always counts, a generic one
+        # ("Engineer", "Developer") only once it also clears the match threshold.
+        if fit_ok and (scoring["passes_threshold"] or title_family(job["title"]) == "target"):
             in_field.append(job)
         if scoring["passes_threshold"] and fit_ok:
             job["passes"], job["skip_reason"] = True, None

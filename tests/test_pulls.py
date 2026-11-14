@@ -45,6 +45,19 @@ def test_listing_marks_under_threshold_jobs_and_skips_the_listing_when_not_asked
     assert orchestrator.run_pipeline()[0]  # listing is optional
 
 
+def test_listing_shows_target_titles_and_only_strong_generic_ones(monkeypatch):
+    weak_jd = "We use python sometimes."
+    jobs = [
+        make_job(source_job_id="t-weak", company="A", title="Machine Learning Engineer", jd_raw_text=weak_jd),
+        make_job(source_job_id="g-weak", company="B", title="Full-Stack Engineer", jd_raw_text=weak_jd),
+        make_job(source_job_id="g-strong", company="C", title="Software Engineer", jd_raw_text=JD),
+        make_job(source_job_id="annot", company="D", title="AI Content Reviewer Video Annotation", jd_raw_text=JD),
+    ]
+    _, stats, listing = _run(monkeypatch, jobs)
+    assert {e["source_job_id"]: e["bucket"] for e in listing} == {"t-weak": "below", "g-strong": "selected"}
+    assert stats["in_field"] == 2
+
+
 @pytest.fixture
 def client(db):
     app.dependency_overrides[get_db] = lambda: db

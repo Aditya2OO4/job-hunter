@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     offtopic_title_keywords: str = (
         "dba,database administrator,android,ios,mobile,frontend,front-end,ui,ux,designer,qa,sdet,tester,"
         "devops,sre,site reliability,security,network,firmware,embedded,hardware,support,sales,marketing,recruiter,"
-        "expert,trainer,tutor,annotator,competitor,competitive,freelance,instructor,teacher"
+        "expert,trainer,tutor,annotator,annotation,labeler,reviewer,competitor,competitive,freelance,instructor,teacher"
     )
     # A job needs at least this many of your skills in its description to pass, however
     # well the rest scores - two lucky keyword hits aren't a match.
