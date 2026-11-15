@@ -62,20 +62,33 @@ without it.
 
 ## Where jobs come from
 
-None of these needs an API key. They are public APIs or feeds intended for this use; every
-call goes through a disk cache (`.cache/`, 3-6 h) so reruns don't hammer free services.
+Everything except Adzuna and Jooble needs no API key. These are public APIs or feeds intended for
+this use; every keyless call goes through a disk cache (`.cache/`, 3-6 h) so reruns don't hammer
+free services.
 
 | Source | What it gives you |
 |---|---|
 | **Company boards** - 45 Greenhouse, 8 Lever, 12 Ashby boards of companies with Indian offices (Razorpay, CRED, Paytm, Meesho, Databricks, GitLab, Stripe, Okta, ...) | On-site/hybrid roles in Pune, Mumbai, Hyderabad, Bengaluru etc., with the full description and real publish date |
 | Himalayas | Remote roles, searched for python / ML / AI / LLM / backend / forward deployed engineer |
 | Remotive, Jobicy, We Work Remotely, RemoteOK | Remote roles with the region the employer will hire from |
-| Adzuna, Jooble (optional) | Keyword search across Indian job sites. Free signup, key goes in `.env`; skipped without one |
+| Adzuna, Jooble (optional) | Keyword search across Indian job sites. Free signup, key goes in `.env`; skipped without one. Adzuna is by far the biggest source (~650 jobs in a typical pull) |
 
 Add companies with `EXTRA_GREENHOUSE_BOARDS` / `EXTRA_LEVER_BOARDS` / `EXTRA_ASHBY_BOARDS`
 (the slug is the last part of their careers URL: `boards.greenhouse.io/<slug>`,
 `jobs.lever.co/<slug>`, `jobs.ashbyhq.com/<slug>`). Check a slug works with
 `https://boards-api.greenhouse.io/v1/boards/<slug>/jobs`.
+
+### Adzuna and Jooble keys
+
+Adzuna: register at <https://developer.adzuna.com/> and put the two values in `.env`
+(`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`). Jooble: <https://jooble.org/api/about> gives `JOOBLE_API_KEY`.
+Both search India. `SEARCH_TERMS` (comma-separated) replaces the built-in list of AI/ML/Python/backend/FDE
+searches. They return short snippets, so the score is scaled down when a snippet names fewer than four
+skills; a link that points at a Greenhouse or Lever page is upgraded to the full description first.
+
+A wrong key does not look like an empty day: the run summary (`per_source`, printed by `scripts.pull_jobs`
+and stored with each pull run) shows `error: Adzuna rejected the credentials (HTTP 401) ...` for that source
+while the others carry on.
 
 Not used, on purpose: **Naukri** returns an empty JS shell to scripts (bot-protected),
 **Internshala** forbids its job-detail pages in `robots.txt`, **LinkedIn/Indeed** forbid
@@ -88,7 +101,7 @@ automated access. Adzuna and Jooble already aggregate many Indian boards legitim
    (`TARGET_TITLE_PATTERN`). Generic titles - "Software Engineer", "Developer", "Solutions Engineer",
    "Intern" - are kept only if the description itself mentions Python, backend, APIs or ML/AI work.
    Rejected outright: senior/lead/manager titles, other specialities (DBA, mobile, frontend, DevOps/SRE,
-   security, QA, support, sales ...) and gig/contest listings ("expert", "trainer", "competitor") -
+   security, QA/testing, analyst, support, sales ...) and gig/contest listings ("expert", "trainer", "competitor") -
    `OFFTOPIC_TITLE_KEYWORDS`. Jobs that require a master's/PhD with no bachelor's option are dropped too.
 2. **Fresh**: posted within `MAX_JOB_AGE_DAYS` (14). A posting with no date at all is kept.
 3. **Place**:
