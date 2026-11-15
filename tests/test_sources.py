@@ -195,3 +195,19 @@ def test_jooble_bad_key_raises(monkeypatch):
     monkeypatch.setattr(jooble.httpx, "post", lambda *a, **k: _fake_response(403))
     with pytest.raises(SourceAuthError, match="JOOBLE_API_KEY"):
         jooble.fetch_jobs(["python developer"])
+
+
+def test_search_terms_come_from_env_or_fall_back_to_the_built_in_list(monkeypatch):
+    from app.ingestion import adzuna
+
+    monkeypatch.setattr(settings, "search_terms", "")
+    assert adzuna.configured_terms() == adzuna.DEFAULT_SEARCH_TERMS
+    monkeypatch.setattr(settings, "search_terms", " rust developer , ,llm engineer ")
+    assert adzuna.configured_terms() == ["rust developer", "llm engineer"]
+
+    seen = []
+    monkeypatch.setattr(settings, "adzuna_app_id", "id")
+    monkeypatch.setattr(settings, "adzuna_app_key", "key")
+    monkeypatch.setattr(adzuna, "search_jobs", lambda q, **k: seen.append(q) or [])
+    adzuna.fetch_jobs()
+    assert seen == ["rust developer", "llm engineer"]

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     adzuna_app_id: str = ""
     adzuna_app_key: str = ""
     jooble_api_key: str = ""
+    # Comma-separated searches for Adzuna and Jooble; empty = the built-in list in ingestion/adzuna.py.
+    search_terms: str = ""
 
     # --- LLM for tailoring (rewriting bullets / matching JD language) ---
     groq_api_key: str = ""

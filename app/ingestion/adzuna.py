@@ -37,6 +37,12 @@ DEFAULT_SEARCH_TERMS = [
 ]
 
 
+def configured_terms() -> list[str]:
+    """SEARCH_TERMS from .env if set, else DEFAULT_SEARCH_TERMS."""
+    terms = [t.strip() for t in settings.search_terms.split(",") if t.strip()]
+    return terms or DEFAULT_SEARCH_TERMS
+
+
 def search_jobs(query: str, country: str = "in", page: int = 1, results_per_page: int = 50) -> list[dict]:
     """Search Adzuna for a single keyword query. country='in' for India, 'gb', 'us' etc. also supported."""
     url = f"{ADZUNA_BASE}/{country}/search/{page}"
@@ -90,7 +96,7 @@ def fetch_jobs(search_terms: list[str] | None = None, country: str = "in", pages
     if not settings.adzuna_app_id or not settings.adzuna_app_key:
         logger.warning("ADZUNA_APP_ID/ADZUNA_APP_KEY not set - skipping Adzuna")
         return []
-    terms = search_terms or DEFAULT_SEARCH_TERMS
+    terms = search_terms or configured_terms()
     seen_ids = set()
     results = []
     for term in terms:

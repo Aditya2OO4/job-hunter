@@ -15,7 +15,7 @@ import httpx
 from app.core.config import settings
 from app.ingestion.common import SourceAuthError
 from app.models.job import SourcePlatform, ApplyType
-from app.ingestion.adzuna import DEFAULT_SEARCH_TERMS
+from app.ingestion.adzuna import configured_terms
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ def fetch_jobs(search_terms: list[str] | None = None, location: str = "India", p
     if not settings.jooble_api_key:
         logger.warning("JOOBLE_API_KEY not set - skipping Jooble")
         return []
-    terms = search_terms or DEFAULT_SEARCH_TERMS
+    terms = search_terms or configured_terms()
     seen_ids = set()
     results = []
     for term in terms:
