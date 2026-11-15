@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from app.core.config import settings
+from app.ingestion.common import SourceAuthError
 from app.models.job import SourcePlatform, ApplyType
 from app.ingestion.adzuna import DEFAULT_SEARCH_TERMS
 
@@ -26,6 +27,8 @@ def search_jobs(query: str, location: str = "India", page: int = 1) -> list[dict
     since = (datetime.now(timezone.utc) - timedelta(days=settings.max_job_age_days)).strftime("%Y-%m-%d")
     payload = {"keywords": query, "location": location, "page": str(page), "datecreatedfrom": since}
     resp = httpx.post(url, json=payload, timeout=10)
+    if resp.status_code in (401, 403):
+        raise SourceAuthError(f"Jooble rejected the credentials (HTTP {resp.status_code}) - check JOOBLE_API_KEY")
     if resp.status_code != 200:
         logger.warning(f"Jooble '{query}' page {page} returned HTTP {resp.status_code}: {resp.text[:200]}")
         return []
@@ -69,6 +72,8 @@ def fetch_jobs(search_terms: list[str] | None = None, location: str = "India", p
         for page in range(1, pages + 1):
             try:
                 page_results = search_jobs(term, location=location, page=page)
+            except SourceAuthError:
+                raise  # every other term would fail the same way
             except Exception as e:
                 logger.warning(f"Jooble '{term}' page {page} failed: {e}")
                 break  # skip this term only; the other terms still run

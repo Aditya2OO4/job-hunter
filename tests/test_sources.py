@@ -141,3 +141,57 @@ def test_board_list_can_be_extended_from_settings(monkeypatch):
     monkeypatch.setattr(settings, "extra_lever_boards", "foo, bar")
     assert company_boards._slugs(["paytm"], settings.extra_lever_boards) == ["paytm", "foo", "bar"]
     assert company_boards._slugs(["paytm", "foo"], "foo") == ["paytm", "foo"]  # no duplicates
+
+
+def _fake_response(status, payload=None):
+    import httpx
+    return httpx.Response(status, json=payload or {}, request=httpx.Request("GET", "https://x.test"))
+
+
+def test_adzuna_bad_credentials_raise_instead_of_returning_no_jobs(monkeypatch):
+    import pytest
+    from app.ingestion import adzuna
+    from app.ingestion.common import SourceAuthError
+
+    monkeypatch.setattr(settings, "adzuna_app_id", "id")
+    monkeypatch.setattr(settings, "adzuna_app_key", "key")
+    calls = []
+    monkeypatch.setattr(adzuna.httpx, "get", lambda *a, **k: calls.append(1) or _fake_response(401))
+    with pytest.raises(SourceAuthError, match="ADZUNA_APP_ID"):
+        adzuna.fetch_jobs(["python developer", "ai engineer"])
+    assert len(calls) == 1  # gave up at once, did not retry every search term
+
+
+def test_adzuna_other_http_errors_only_skip_that_search(monkeypatch):
+    from app.ingestion import adzuna
+
+    monkeypatch.setattr(settings, "adzuna_app_id", "id")
+    monkeypatch.setattr(settings, "adzuna_app_key", "key")
+    monkeypatch.setattr(adzuna.httpx, "get", lambda *a, **k: _fake_response(429))
+    assert adzuna.fetch_jobs(["python developer"]) == []
+
+
+def test_adzuna_normalization_and_dedup(monkeypatch):
+    from app.ingestion import adzuna
+
+    raw = {"id": 42, "redirect_url": "https://adzuna.in/land/ad/42", "title": "AI Engineer",
+           "company": {"display_name": "Acme"}, "location": {"display_name": "Pune, Maharashtra"},
+           "description": "Python and LLMs", "created": "2026-11-12T08:00:00Z"}
+    monkeypatch.setattr(settings, "adzuna_app_id", "id")
+    monkeypatch.setattr(settings, "adzuna_app_key", "key")
+    monkeypatch.setattr(adzuna.httpx, "get", lambda *a, **k: _fake_response(200, {"results": [raw]}))
+    jobs = adzuna.fetch_jobs(["a", "b"], pages=1)  # same job returned for both terms
+    assert len(jobs) == 1
+    assert jobs[0]["source"] == SourcePlatform.adzuna and jobs[0]["company"] == "Acme"
+    assert jobs[0]["posted_at"].tzinfo is not None and not jobs[0]["remote"]
+
+
+def test_jooble_bad_key_raises(monkeypatch):
+    import pytest
+    from app.ingestion import jooble
+    from app.ingestion.common import SourceAuthError
+
+    monkeypatch.setattr(settings, "jooble_api_key", "bad")
+    monkeypatch.setattr(jooble.httpx, "post", lambda *a, **k: _fake_response(403))
+    with pytest.raises(SourceAuthError, match="JOOBLE_API_KEY"):
+        jooble.fetch_jobs(["python developer"])

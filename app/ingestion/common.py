@@ -15,6 +15,10 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+class SourceAuthError(RuntimeError):
+    """A keyed source rejected our credentials. Raised so the run summary shows an error, not '0 jobs'."""
+
+
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; job-hunter personal project)"}
 CACHE_DIR = Path(".cache") / "http"
 DEFAULT_TTL_SECONDS = 3 * 3600

@@ -14,6 +14,7 @@ from datetime import datetime
 import httpx
 
 from app.core.config import settings
+from app.ingestion.common import SourceAuthError
 from app.models.job import SourcePlatform, ApplyType
 
 logger = logging.getLogger(__name__)
@@ -49,8 +50,10 @@ def search_jobs(query: str, country: str = "in", page: int = 1, results_per_page
         "content-type": "application/json",
     }
     resp = httpx.get(url, params=params, timeout=15)
+    if resp.status_code in (401, 403):
+        raise SourceAuthError(f"Adzuna rejected the credentials (HTTP {resp.status_code}) - check ADZUNA_APP_ID / ADZUNA_APP_KEY")
     if resp.status_code != 200:
-        # 401/403 = bad credentials, 429 = rate limited - both must be visible, not look like "no jobs".
+        # 429 = rate limited - must be visible, not look like "no jobs".
         logger.warning(f"Adzuna '{query}' page {page} returned HTTP {resp.status_code}: {resp.text[:200]}")
         return []
     return resp.json().get("results", [])
@@ -94,6 +97,8 @@ def fetch_jobs(search_terms: list[str] | None = None, country: str = "in", pages
         for page in range(1, pages + 1):
             try:
                 page_results = search_jobs(term, country=country, page=page)
+            except SourceAuthError:
+                raise  # every other term would fail the same way
             except Exception as e:
                 logger.warning(f"Adzuna '{term}' page {page} failed: {e}")
                 break  # skip this term only; the other terms still run
