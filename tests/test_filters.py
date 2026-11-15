@@ -145,3 +145,16 @@ def test_degree_gate_drops_masters_or_phd_only_jobs_but_not_either_or():
     assert not role("Research Engineer, ML", "Requirements:\n- PhD in machine learning")[0]
     assert role("ML Engineer", "Requirements:\n- Bachelor's or Master's degree in CS\n- Python")[0]
     assert role("ML Engineer", "Requirements:\n- Python\nNice to have:\n- Master's degree")[0]
+
+
+@pytest.mark.parametrize("title", [
+    "Test Analyst - AI Assurance", "AI Testing Engineer", "Business Analyst (AI)", "Python Test Engineer",
+])
+def test_qa_and_analyst_roles_are_off_topic_even_with_ai_or_python_in_the_title(title):
+    ok, reason = check_fit(job(title=title, posted_at=None))
+    assert not ok and reason.startswith("Title is off-topic")
+
+
+@pytest.mark.parametrize("title", ["AI Engineer", "Python Developer", "Machine Learning Engineer", "Forward Deployed Engineer"])
+def test_target_titles_still_pass_the_off_topic_check(title):
+    assert check_fit(job(title=title, posted_at=None))[0]
