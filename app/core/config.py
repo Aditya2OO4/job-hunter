@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     max_job_age_days: int = 14
     # Hard cap on jobs that pass in one run (and so on jobs that can reach the LLM).
     max_jobs_per_run: int = 15
+    # Soft cap on how many of those picks may come from one source, so a high-volume feed
+    # (Adzuna returns hundreds) can't crowd out company boards. Unused slots are backfilled
+    # by the next best jobs, so the cap never leaves a run short. 0 = no cap.
+    max_jobs_per_source: int = 8
     # Below-threshold jobs worth keeping visible in the dashboard (best N by score).
     max_near_misses_saved: int = 30
     # --- Which roles count (all regexes are case-insensitive, matched against the job title) ---

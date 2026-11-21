@@ -83,6 +83,30 @@ def _rank_key(job: dict) -> float:
     return job["match_score"] + (PRIORITY_BONUS if is_priority_location(job) else 0.0)
 
 
+def select_jobs(ranked: list[dict], limit: int) -> tuple[list[dict], list[dict]]:
+    """
+    Take the best `limit` jobs from `ranked` (best first), preferring a spread of sources:
+    no source gets more than MAX_JOBS_PER_SOURCE slots while other jobs are waiting, but
+    leftover slots are backfilled in rank order. Returns (selected, deferred), both best first.
+    """
+    cap = settings.max_jobs_per_source
+    if cap <= 0:
+        return ranked[:limit], ranked[limit:]
+    taken: Counter = Counter()
+    chosen: set[int] = set()
+    for job in ranked:
+        if len(chosen) >= limit:
+            break
+        if taken[job["source"]] < cap:
+            taken[job["source"]] += 1
+            chosen.add(id(job))
+    for job in ranked:  # backfill what the cap left open
+        if len(chosen) >= limit:
+            break
+        chosen.add(id(job))
+    return [j for j in ranked if id(j) in chosen], [j for j in ranked if id(j) not in chosen]
+
+
 def _listing_entry(job: dict, bucket: str) -> dict:
     """What the Pulls page shows for one job (no JD text)."""
     note = None
@@ -186,7 +210,7 @@ def run_pipeline(
                 rejected["low_score"] += 1
 
     passing.sort(key=_rank_key, reverse=True)
-    selected, deferred = passing[:limit], passing[limit:]
+    selected, deferred = select_jobs(passing, limit)
     near_misses.sort(key=lambda j: j["match_score"], reverse=True)
     near_misses = near_misses[: settings.max_near_misses_saved]
 

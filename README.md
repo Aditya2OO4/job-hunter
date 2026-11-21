@@ -112,7 +112,9 @@ automated access. Adzuna and Jooble already aggregate many Indian boards legitim
 4. **Experience**: JDs stating more than `MAX_YEARS_EXPERIENCE` (2) years are dropped. "0-2 years" passes.
 5. **Score >= 50%** and at least `MIN_MATCHED_SKILLS` (3) of your skills found in the description.
 6. **Only the best 15** (`MAX_JOBS_PER_RUN`) are saved per run. The rest are left unsaved so the
-   next run offers them again; jobs already saved are never re-scored or re-tailored.
+   next run offers them again; jobs already saved are never re-scored or re-tailored. No more than
+   `MAX_JOBS_PER_SOURCE` (8) of them come from one source while other jobs are waiting, so Adzuna's
+   volume can't crowd out company boards; unused slots are backfilled in rank order.
 
 A run reports what each stage dropped (`rejected_by_filter`) so you can see which filter is
 doing the work. Near-misses (30-49%) are saved as *skipped* with the reason, so the

@@ -126,3 +126,30 @@ def test_pipeline_filters_old_and_out_of_range_jobs_before_scoring(monkeypatch):
     scored, stats = orchestrator.run_pipeline()
     assert [j["source_job_id"] for j in scored] == ["ok"]
     assert stats["rejected_by_filter"] == {"posted": 1, "location": 1, "remote": 1}
+
+
+def _ranked(*sources):
+    return [{"source": s, "n": i} for i, s in enumerate(sources)]
+
+
+def test_selection_caps_one_source_while_others_are_waiting(monkeypatch):
+    monkeypatch.setattr(settings, "max_jobs_per_source", 2)
+    A, G = SourcePlatform.adzuna, SourcePlatform.greenhouse
+    ranked = _ranked(A, A, A, A, G, G)   # adzuna outranks everything
+    selected, deferred = orchestrator.select_jobs(ranked, 4)
+    assert [j["n"] for j in selected] == [0, 1, 4, 5]   # 2 adzuna + both greenhouse, still best first
+    assert [j["n"] for j in deferred] == [2, 3]
+
+
+def test_selection_backfills_when_only_one_source_has_jobs(monkeypatch):
+    monkeypatch.setattr(settings, "max_jobs_per_source", 2)
+    ranked = _ranked(*[SourcePlatform.adzuna] * 5)
+    selected, deferred = orchestrator.select_jobs(ranked, 4)
+    assert len(selected) == 4 and len(deferred) == 1   # the cap never leaves a run short
+
+
+def test_selection_cap_of_zero_means_pure_rank_order(monkeypatch):
+    monkeypatch.setattr(settings, "max_jobs_per_source", 0)
+    ranked = _ranked(SourcePlatform.adzuna, SourcePlatform.adzuna, SourcePlatform.adzuna, SourcePlatform.lever)
+    selected, _ = orchestrator.select_jobs(ranked, 3)
+    assert [j["n"] for j in selected] == [0, 1, 2]
