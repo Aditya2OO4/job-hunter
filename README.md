@@ -193,6 +193,9 @@ python run_dashboard.py       # http://127.0.0.1:8000
 - **Applied**: every application with the resume it used, an editable applied date, notes, and CSV export.
 - **All jobs**: everything saved, with search, status/source/match/remote filters. Skipped jobs show why.
 - **Resumes**: every tailored or uploaded resume, its bullets (and original wording), and where it was used.
+- **Pulls**: one row per pull. Open one to see every job it found in your field (picked for tailoring,
+  passed but over the cap, or under the threshold) with a link to apply by hand, plus how many jobs
+  each source returned. A source that failed (bad key, blocked feed) is flagged in red.
 
 Which resume an application used is `applications.resume_version_id`. When you apply
 yourself, **Mark applied** asks which resume you used: the tailored one, one from another
@@ -227,6 +230,8 @@ pip install -r requirements-dev.txt
 playwright install chromium     # the dashboard/autofill tests drive a real headless browser; skipped without it
 pytest
 ```
+
+GitHub Actions runs the same suite (browser tests included) on every push and pull request.
 
 ## Files of note
 
