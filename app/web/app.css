@@ -94,6 +94,10 @@ a { color: var(--accent); }
 .pull { font-size: 13px; color: var(--ink-3); max-width: 70ch; }
 .pull.stale { color: var(--need-fg); font-weight: 500; }
 
+.sources { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 0; font-size: 13px; color: var(--ink-3); }
+.sources .src-name { color: var(--ink-2); }
+.sources .src-bad, .sources .src-bad .src-name { color: var(--bad-fg); font-weight: 500; }
+
 .tabs { display: flex; gap: 4px; padding: 6px 14px 0; overflow-x: auto; }
 .tab {
   display: inline-flex; align-items: center; gap: 8px;

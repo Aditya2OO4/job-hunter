@@ -569,6 +569,21 @@ async function loadPullDetail(runId) {
   renderPullDetail();
 }
 
+// How many jobs each source returned in a run; a failed source shows its error instead of a silent 0.
+function sourceSummary(perSource) {
+  const entries = Object.entries(perSource || {});
+  if (!entries.length) return "";
+  const items = entries
+    .map(([name, v]) => {
+      const failed = typeof v === "string";
+      return `<li class="${failed ? "src-bad" : ""}"${failed ? ` title="${esc(v)}"` : ""}><span class="src-name">${esc(name)}</span> ${
+        failed ? "failed" : esc(v)
+      }</li>`;
+    })
+    .join("");
+  return `<ul class="sources" aria-label="Jobs fetched per source">${items}</ul>`;
+}
+
 function renderPullDetail() {
   const run = state.pull;
   if (!run || !$("#view")) return;
@@ -599,7 +614,8 @@ function renderPullDetail() {
   $("#view").innerHTML = `<div class="view-head"><div>
       <p class="muted"><a href="#/pulls">All pulls</a></p>
       <h2 class="view-title">Pull of ${esc(fmtFull(run.started_at))}</h2>
-      <p class="view-lede">${run.total} jobs in your field out of ${run.pulled ?? "?"} fetched. Only the picked ones get a tailored resume; apply to the rest from their posting.</p></div></div>
+      <p class="view-lede">${run.total} jobs in your field out of ${run.pulled ?? "?"} fetched. Only the picked ones get a tailored resume; apply to the rest from their posting.</p>
+      ${sourceSummary(run.per_source)}</div></div>
     <div class="filters">${pill("", "All", run.total)}${pill("selected", "Picked for tailoring", run.counts.selected)}${pill(
       "over_cap", "Passed, over the cap", run.counts.over_cap)}${pill("below", "Under threshold", run.counts.below)}</div>
     ${

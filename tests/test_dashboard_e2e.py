@@ -15,7 +15,7 @@ from app.api import serializers as ser
 from app.api.main import app
 from app.core.db import Base, get_db
 from app.ingestion.persistence import upsert_job
-from app.models.job import Application, ApplicationStatus as S, ApplyType, ResumeVersion
+from app.models.job import Application, ApplicationStatus as S, ApplyType, PullRun, PullRunJob, ResumeVersion
 from tests.conftest import make_job
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -67,6 +67,12 @@ def site(tmp_path, monkeypatch):
         add(db, S.applied_confirmed, True, source_job_id="c", company="Gamma", title="ML Intern", match_score=0.55)
         add(db, S.manual_needed, True, source_job_id="x", company="Evil Corp", title=XSS_TITLE,
             apply_url="javascript:window.__pwned=2", match_score=0.7, jd_raw_text="<script>window.__pwned=3</script> python")
+
+        run = PullRun(stats={"pulled": 9, "per_source": {"adzuna": 7, "remoteok": 2, "jooble": "error: 403"}})
+        run.jobs.append(PullRunJob(bucket="selected", source="adzuna", title="Pulled Role", company="Delta",
+                                   apply_url="https://delta.test/1", match_score=0.7))
+        db.add(run)
+        db.commit()
 
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
@@ -187,3 +193,14 @@ def test_keyboard_opens_and_escape_closes_drawer(page, site):
     page.keyboard.press("Escape")
     expect(page.locator("#drawer")).not_to_have_class("drawer on")
     assert "job=" not in page.url
+
+
+def test_pull_page_shows_jobs_fetched_per_source_and_flags_failures(page, site):
+    page.goto(site + "/#/pulls")
+    page.locator("tbody tr").first.click()
+    page.wait_for_selector(".sources")
+    sources = page.locator(".sources li")
+    assert sources.all_inner_texts() == ["adzuna 7", "remoteok 2", "jooble failed"]
+    expect(page.locator(".sources .src-bad")).to_have_count(1)
+    assert page.locator(".sources .src-bad").get_attribute("title") == "error: 403"
+    assert not page.errors

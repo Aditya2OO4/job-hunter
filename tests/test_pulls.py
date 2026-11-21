@@ -78,6 +78,7 @@ def test_pulls_api_lists_runs_and_links_saved_jobs(monkeypatch, db, client):
 
     detail = client.get(f"/api/pulls/{run.id}").json()
     assert detail["total"] == 3
+    assert detail["per_source"] == {"adzuna": 3}   # the page shows what each source returned
     by_bucket = {}
     for j in detail["jobs"]:
         by_bucket.setdefault(j["bucket"], []).append(j)
