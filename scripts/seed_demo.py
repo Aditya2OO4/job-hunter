@@ -10,8 +10,9 @@ Generated PDFs go to ./generated_resumes relative to the current directory.
 """
 import random
 import sys
-from datetime import datetime, timedelta
+from datetime import timedelta
 
+from app.core.clock import utcnow
 from app.core.config import settings
 
 if not settings.database_url.startswith("sqlite"):
@@ -52,7 +53,7 @@ SOURCES = [P.adzuna, P.adzuna, P.jooble, P.remoteok]
 def main():
     Base.metadata.create_all(engine)
     db = SessionLocal()
-    now = datetime.utcnow()
+    now = utcnow()
     made = 0
     pairs = [(r, c) for r in ROLES for c in COMPANIES]
     random.shuffle(pairs)

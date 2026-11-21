@@ -18,6 +18,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, aliased
 
 from app.api import serializers as ser
+from app.core.clock import utcnow
 from app.core.db import get_db
 from app.models.job import (
     Application, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion, SourcePlatform,
@@ -96,7 +97,7 @@ def stats(db: Session = Depends(get_db)):
     tailored = db.query(func.count(Application.id)).filter(Application.resume_version_id.isnot(None)).scalar() or 0
     applied = by_status["auto_applied"] + by_status["applied_confirmed"] + by_status["rejected"]
 
-    since = datetime.utcnow() - timedelta(days=30)
+    since = utcnow() - timedelta(days=30)
     per_day: dict[str, int] = {}
     for (applied_at,) in db.query(Application.applied_at).filter(Application.applied_at >= since):
         key = applied_at.date().isoformat()
@@ -302,7 +303,7 @@ def mark_applied(app_id: str, body: MarkApplied, db: Session = Depends(get_db)):
 
     app_row.status = S.applied_confirmed
     app_row.resume_version_id = resume_id
-    app_row.applied_at = ser.to_naive_utc(body.applied_at) or datetime.utcnow()
+    app_row.applied_at = ser.to_naive_utc(body.applied_at) or utcnow()
     app_row.status_detail = "Marked as applied from the dashboard"
     if body.notes is not None:
         app_row.notes = _check_notes(body.notes)

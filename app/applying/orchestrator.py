@@ -6,10 +6,10 @@ gracefully and ALWAYS notifying Aditya by email when his manual click is needed
 by any reason notify me, I will click submit myself".
 """
 import logging
-from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import utcnow
 from app.core.config import settings
 from app.models.job import JobPosting, Application, ApplicationStatus, ApplyType, SourcePlatform
 from app.applying import api_submitters, browser_autofill
@@ -57,7 +57,7 @@ def apply_to_job(db: Session, application: Application) -> Application:
         if success:
             application.status = ApplicationStatus.auto_applied
             application.status_detail = detail
-            application.applied_at = datetime.utcnow()
+            application.applied_at = utcnow()
             db.commit()
             email_notifier.notify_auto_applied(job, application)
             return application
@@ -94,7 +94,7 @@ def _notify_manual(
     # Only record notified_at if the email actually went out, so a broken SMTP
     # config is visible in the DB instead of looking like the user was told.
     if email_notifier.notify_manual_action_needed(job, application, detail, resume_path):
-        application.notified_at = datetime.utcnow()
+        application.notified_at = utcnow()
         db.commit()
 
 

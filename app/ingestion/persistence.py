@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
+from app.core.clock import utcnow
 from app.core.config import settings
 from app.ingestion.dedup import make_dedup_key
 from app.models.job import (
@@ -162,7 +163,7 @@ def record_pull_run(db: Session, stats: dict, listing: list[dict]) -> PullRun:
             JobPosting.id, JobPosting.source, JobPosting.source_job_id
         ).filter(JobPosting.source_job_id.in_([e["source_job_id"] for e in listing if e.get("source_job_id")]))
     }
-    run = PullRun(started_at=datetime.utcnow(), stats=json.loads(json.dumps(stats, default=str)))
+    run = PullRun(started_at=utcnow(), stats=json.loads(json.dumps(stats, default=str)))
     for e in listing:
         run.jobs.append(PullRunJob(
             job_posting_id=saved.get((SourcePlatform(e["source"]), e.get("source_job_id"))),

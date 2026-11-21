@@ -14,6 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.clock import utcnow
 from app.core.db import Base
 
 
@@ -79,7 +80,7 @@ class JobPosting(Base):
     dedup_key: Mapped[str] = mapped_column(String, nullable=True, index=True)
 
     posted_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     match_score: Mapped[float] = mapped_column(Float, nullable=True)  # 0-1, JD-vs-resume similarity
     match_breakdown: Mapped[dict] = mapped_column(JSON, default=dict)  # per-skill match detail
@@ -99,7 +100,7 @@ class ResumeVersion(Base):
     origin: Mapped[str] = mapped_column(String, nullable=True, default="tailored")  # "tailored" | "uploaded"
     label: Mapped[str] = mapped_column(String, nullable=True)             # human name, set for uploaded resumes
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Application(Base):
@@ -115,8 +116,8 @@ class Application(Base):
 
     notified_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     applied_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     job_posting: Mapped["JobPosting"] = relationship(back_populates="applications")
 
@@ -126,7 +127,7 @@ class PullRun(Base):
     __tablename__ = "pull_runs"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     stats: Mapped[dict] = mapped_column(JSON, default=dict)
 
     jobs: Mapped[list["PullRunJob"]] = relationship(back_populates="run", cascade="all, delete-orphan")
