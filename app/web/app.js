@@ -59,6 +59,7 @@ const DEFAULT_SORT = {
 };
 const SOURCE_LABEL = {
   adzuna: "Adzuna", jooble: "Jooble", remoteok: "RemoteOK", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
+  smartrecruiters: "SmartRecruiters",
   remotive: "Remotive", himalayas: "Himalayas", jobicy: "Jobicy", weworkremotely: "We Work Remotely",
 };
 const SOURCES = Object.keys(SOURCE_LABEL);

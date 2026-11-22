@@ -169,6 +169,36 @@ def test_ashby_board_keeps_the_indian_office_and_drops_the_rest(monkeypatch):
     assert set(jobs) == {"both", "india"} and jobs["both"]["location"] == "Bengaluru, India"
 
 
+def test_smartrecruiters_board_prefilters_then_downloads_descriptions_for_the_survivors(monkeypatch):
+    def posting(i, name, city, days, remote=False):
+        return {"id": i, "name": name, "company": {"name": "Acme"}, "releasedDate": iso_days_ago(days),
+                "location": {"city": city, "country": "in", "remote": remote, "fullLocation": f"{city}, , India"}}
+
+    listing = [
+        posting("keep", "Python Backend Engineer", "Pune", 3),
+        posting("old", "Python Backend Engineer", "Pune", 40),
+        posting("sales", "Account Executive", "Pune", 2),
+        posting("senior", "Senior Data Engineer", "Mumbai", 2),
+    ]
+    fetched = []
+    monkeypatch.setattr(smartrecruiters, "fetch_company_postings", lambda cid: listing)
+    monkeypatch.setattr(smartrecruiters, "fetch_posting_detail", lambda cid, i: fetched.append(i) or {
+        "postingUrl": "https://jobs.smartrecruiters.com/Acme/keep",
+        "jobAd": {"sections": {"jobDescription": {"title": "Job", "text": "<p>python</p>"}}}})
+    jobs = company_boards.fetch_smartrecruiters_board("Acme")
+    assert fetched == ["keep"] and [j["source_job_id"] for j in jobs] == ["keep"]
+    assert "python" in jobs[0]["jd_raw_text"] and jobs[0]["apply_url"].endswith("/keep")
+    assert jobs[0]["title"] == "Python Backend Engineer"  # list fields survive the detail merge
+
+
+def test_smartrecruiters_board_skips_postings_whose_detail_fails(monkeypatch):
+    listing = [{"id": "a", "name": "ML Engineer", "location": {"city": "Pune", "country": "in", "fullLocation": "Pune, , India"},
+                "releasedDate": iso_days_ago(1)}]
+    monkeypatch.setattr(smartrecruiters, "fetch_company_postings", lambda cid: listing)
+    monkeypatch.setattr(smartrecruiters, "fetch_posting_detail", lambda cid, i: None)
+    assert company_boards.fetch_smartrecruiters_board("Acme") == []
+
+
 def test_board_list_can_be_extended_from_settings(monkeypatch):
     monkeypatch.setattr(settings, "extra_lever_boards", "foo, bar")
     assert company_boards._slugs(["paytm"], settings.extra_lever_boards) == ["paytm", "foo", "bar"]

@@ -37,7 +37,7 @@ SOURCES = (
 )
 
 # Already read straight from the ATS, so there is nothing to upgrade.
-_CANONICAL_SOURCES = {SourcePlatform.greenhouse, SourcePlatform.lever, SourcePlatform.ashby}
+_CANONICAL_SOURCES = {SourcePlatform.greenhouse, SourcePlatform.lever, SourcePlatform.ashby, SourcePlatform.smartrecruiters}
 PRIORITY_BONUS = 0.05  # ranking nudge for Pune/Mumbai/Hyderabad/Bangalore
 NEAR_MISS_FLOOR = 0.30  # scored below the gate but close enough to be worth seeing in the dashboard
 

@@ -118,6 +118,7 @@ class Settings(BaseSettings):
     extra_greenhouse_boards: str = ""
     extra_lever_boards: str = ""
     extra_ashby_boards: str = ""
+    extra_smartrecruiters_boards: str = ""
 
     # --- Applying behavior ---
     headless_browser: bool = True  # Playwright headless mode for autofill/apply
