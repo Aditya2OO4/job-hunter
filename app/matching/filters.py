@@ -67,6 +67,11 @@ def title_family(title: str) -> str | None:
 _MIN_JD_CHARS = 50  # shorter than this we can't tell what the job is, so a generic title gets the benefit of the doubt
 
 
+def _field_signals(jd: str) -> int:
+    """How many different Python/backend/AI terms the description uses."""
+    return len({m.group(0).lower() for m in re.finditer(settings.generic_jd_pattern, jd, re.IGNORECASE)})
+
+
 def check_role(job: dict) -> tuple[bool, str | None]:
     """Is this a job in the candidate's field? Target titles pass; generic titles need the JD to say so."""
     title = job.get("title") or ""
@@ -78,7 +83,7 @@ def check_role(job: dict) -> tuple[bool, str | None]:
         return False, "Title is not a target role"
     if family == "generic":
         jd = _strip_html(job.get("jd_raw_text") or "")
-        if len(jd.strip()) >= _MIN_JD_CHARS and not re.search(settings.generic_jd_pattern, jd, re.IGNORECASE):
+        if len(jd.strip()) >= _MIN_JD_CHARS and _field_signals(jd) < settings.min_generic_jd_hits:
             return False, "Generic title and the description is not about Python/backend/AI work"
     return True, None
 

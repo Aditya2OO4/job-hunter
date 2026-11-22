@@ -133,6 +133,19 @@ def test_generic_titles_need_the_description_to_point_at_your_field():
     assert role("Product Management Intern", "Own the roadmap, talk to customers, write specs and run user research sessions.")[0] is False
 
 
+def test_one_stray_keyword_does_not_make_a_generic_title_yours():
+    ok, reason = role("Software Engineer", "Build pixel-perfect React interfaces that call our REST API. Care deeply about design systems.")
+    assert not ok and reason.startswith("Generic title")
+    assert role("Software Engineer", "Build services in Python that expose a REST API to our web clients.")[0]
+
+
+def test_full_stack_and_design_engineer_titles_are_not_your_field_unless_they_say_so():
+    jd = "Build React interfaces and Node services backed by a REST API. Own features end to end across the stack."
+    assert not role("Full-Stack Engineer", jd)[0]
+    assert not role("Design Engineer", "Python backend and machine learning tooling for designers.")[0]
+    assert role("Full Stack Python Developer", jd)[0]
+
+
 def test_generic_title_with_no_description_yet_gets_the_benefit_of_the_doubt():
     # board listings are filtered before their descriptions are downloaded
     assert role("Software Engineer", "")[0]

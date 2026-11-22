@@ -91,9 +91,10 @@ class Settings(BaseSettings):
         r"research (engineer|scientist)|python|back[- ]?end|server[- ]side|forward[- ]deployed|\bfde\b"
     )
     # GENERIC titles ("Software Engineer", "Developer", "Solutions Engineer", "Intern") are kept
-    # only if the job description itself points at your field (generic_jd_pattern).
+    # only if the job description itself points at your field (at least MIN_GENERIC_JD_HITS
+    # distinct generic_jd_pattern terms - one stray "API" doesn't make a job yours).
     generic_title_pattern: str = (
-        r"software (engineer|developer)|\bsde\b|\bswe\b|developer|engineer|programmer|full[- ]?stack|"
+        r"software (engineer|developer)|\bsde\b|\bswe\b|developer|engineer|programmer|"
         r"solutions? engineer|customer engineer|implementation|\bintern\b|internship|trainee|graduate|"
         r"data engineer"
     )
@@ -104,7 +105,7 @@ class Settings(BaseSettings):
     # Title words that rule a job out even if it also says "Python" or "AI": other
     # specialities, non-engineering jobs, and gig/contest/tutoring listings.
     offtopic_title_keywords: str = (
-        "dba,database administrator,android,ios,mobile,frontend,front-end,ui,ux,designer,qa,sdet,tester,"
+        "dba,database administrator,android,ios,mobile,frontend,front-end,ui,ux,designer,design engineer,qa,sdet,tester,"
         "devops,sre,site reliability,security,network,firmware,embedded,hardware,support,sales,marketing,recruiter,"
         "test,testing,assurance,analyst,"
         "expert,trainer,tutor,annotator,annotation,labeler,reviewer,competitor,competitive,freelance,instructor,teacher"
@@ -112,6 +113,7 @@ class Settings(BaseSettings):
     # A job needs at least this many of your skills in its description to pass, however
     # well the rest scores - two lucky keyword hits aren't a match.
     min_matched_skills: int = 3
+    min_generic_jd_hits: int = 2
     # Extra company boards on top of the built-in list (comma-separated slugs).
     extra_greenhouse_boards: str = ""
     extra_lever_boards: str = ""
