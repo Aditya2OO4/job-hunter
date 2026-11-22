@@ -68,14 +68,15 @@ free services.
 
 | Source | What it gives you |
 |---|---|
-| **Company boards** - 45 Greenhouse, 8 Lever, 12 Ashby boards of companies with Indian offices (Razorpay, CRED, Paytm, Meesho, Databricks, GitLab, Stripe, Okta, ...) | On-site/hybrid roles in Pune, Mumbai, Hyderabad, Bengaluru etc., with the full description and real publish date |
+| **Company boards** - 45 Greenhouse, 8 Lever, 12 Ashby, 6 SmartRecruiters boards of companies with Indian offices (Razorpay, CRED, Paytm, Meesho, Databricks, GitLab, Stripe, Okta, Bosch, Freshworks, ServiceNow, ...) | On-site/hybrid roles in Pune, Mumbai, Hyderabad, Bengaluru etc., with the full description and real publish date |
 | Himalayas | Remote roles, searched for python / ML / AI / LLM / backend / forward deployed engineer |
 | Remotive, Jobicy, We Work Remotely, RemoteOK | Remote roles with the region the employer will hire from |
 | Adzuna, Jooble (optional) | Keyword search across Indian job sites. Free signup, key goes in `.env`; skipped without one. Adzuna is by far the biggest source (~650 jobs in a typical pull) |
 
-Add companies with `EXTRA_GREENHOUSE_BOARDS` / `EXTRA_LEVER_BOARDS` / `EXTRA_ASHBY_BOARDS`
-(the slug is the last part of their careers URL: `boards.greenhouse.io/<slug>`,
-`jobs.lever.co/<slug>`, `jobs.ashbyhq.com/<slug>`). Check a slug works with
+Add companies with `EXTRA_GREENHOUSE_BOARDS` / `EXTRA_LEVER_BOARDS` / `EXTRA_ASHBY_BOARDS` /
+`EXTRA_SMARTRECRUITERS_BOARDS` (the slug is the last part of their careers URL:
+`boards.greenhouse.io/<slug>`, `jobs.lever.co/<slug>`, `jobs.ashbyhq.com/<slug>`,
+`jobs.smartrecruiters.com/<CompanyId>` - case-sensitive). Check a slug works with
 `https://boards-api.greenhouse.io/v1/boards/<slug>/jobs`.
 
 ### Adzuna and Jooble keys
