@@ -26,6 +26,7 @@ class SourcePlatform(str, enum.Enum):
     greenhouse = "greenhouse"
     lever = "lever"
     ashby = "ashby"
+    smartrecruiters = "smartrecruiters"
     adzuna = "adzuna"
     remoteok = "remoteok"
     jooble = "jooble"

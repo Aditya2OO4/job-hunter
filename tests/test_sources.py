@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
 from app.core.config import settings
-from app.ingestion import ashby, company_boards, greenhouse, lever, remote_boards
+from app.ingestion import ashby, company_boards, greenhouse, lever, remote_boards, smartrecruiters
 from app.ingestion.common import company_name, parse_dt
 from app.models.job import ApplyType, SourcePlatform
 
@@ -87,6 +87,38 @@ def test_ashby_surfaces_the_indian_office_of_a_multi_location_posting():
     assert ashby.normalize_job("openai", raw, preferred_location="Bengaluru, India")["location"] == "Bengaluru, India"
     assert ashby.normalize_job("openai", raw)["location"] == "San Francisco"
     assert ashby.normalize_job("openai", raw)["apply_type"] == ApplyType.link_only
+
+
+def test_smartrecruiters_normalizes_location_description_and_link():
+    raw = {"id": "7440", "name": "Machine Learning Engineer", "company": {"name": "Freshworks"},
+           "releasedDate": "2026-11-19T09:34:39.506Z", "location": {"city": "Bengaluru", "country": "in", "remote": False,
+                                                                     "fullLocation": "Bengaluru, , India"},
+           "postingUrl": "https://jobs.smartrecruiters.com/Freshworks/7440-ml",
+           "jobAd": {"sections": {"companyDescription": {"title": "Company", "text": "<p>About us</p>"},
+                                  "jobDescription": {"title": "Job", "text": "<p>Build Python services</p>"},
+                                  "qualifications": {"title": "You", "text": "<p>0-2 years</p>"}}}}
+    job = smartrecruiters.normalize_job("Freshworks", raw)
+    assert job["source"] == SourcePlatform.smartrecruiters and job["apply_type"] == ApplyType.link_only
+    assert job["source_job_id"] == "7440" and job["company"] == "Freshworks" and job["remote"] is False
+    assert job["location"] == "Bengaluru, India" and job["posted_at"].year == 2026
+    assert "Python services" in job["jd_raw_text"] and "0-2 years" in job["jd_raw_text"]
+    assert "About us" not in job["jd_raw_text"]  # company boilerplate is skipped
+
+
+def test_smartrecruiters_listing_without_a_url_or_full_location_still_normalizes():
+    raw = {"id": "9", "name": "Backend Engineer", "location": {"city": "Pune", "country": "in", "remote": True}}
+    job = smartrecruiters.normalize_job("Acme", raw)
+    assert job["apply_url"] == "https://jobs.smartrecruiters.com/Acme/9" and job["location"] == "Pune, IN"
+    assert job["remote"] is True and job["company"] == "Acme" and job["jd_raw_text"] == ""
+
+
+def test_smartrecruiters_listing_pages_until_everything_is_read(monkeypatch):
+    pages = {0: {"totalFound": 150, "content": [{"id": str(i)} for i in range(100)]},
+             100: {"totalFound": 150, "content": [{"id": str(i)} for i in range(100, 150)]}}
+    seen = []
+    monkeypatch.setattr(smartrecruiters, "get_json", lambda url, params=None, **kw: seen.append(params) or pages[params["offset"]])
+    assert len(smartrecruiters.fetch_company_postings("Acme")) == 150
+    assert [p["offset"] for p in seen] == [0, 100] and seen[0]["country"] == "in"
 
 
 def test_greenhouse_board_downloads_descriptions_only_for_jobs_worth_reading(monkeypatch):
