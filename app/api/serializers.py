@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.matching.scorer import load_resume_master
-from app.models.job import Application, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion
+from app.models.job import Application, ApplicationEvent, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion
 from app.tailoring.pdf_generator import OUTPUT_DIR
 
 APPLIED_STATUSES = (ApplicationStatus.auto_applied, ApplicationStatus.applied_confirmed)
@@ -71,6 +71,29 @@ def resume_summary(rv: ResumeVersion | None, company: str | None = None) -> dict
         "created_at": iso(rv.created_at),
         "has_pdf": resolve_pdf(rv) is not None,
         "job_posting_id": rv.job_posting_id,
+    }
+
+
+EVENT_LABELS = {
+    "matched": "Matched",
+    "tailored": "Resume tailored",
+    "auto_applied": "Applied automatically",
+    "awaiting_user_review": "Form autofilled, waiting for you",
+    "manual_needed": "Needs a manual apply",
+    "applied_confirmed": "Marked as applied",
+    "rejected": "Rejected",
+    "skipped": "Skipped",
+}
+
+
+def event_summary(ev: ApplicationEvent) -> dict:
+    status = ev.status.value if ev.status else None
+    return {
+        "kind": ev.kind,
+        "status": status,
+        "label": "Emailed you" if ev.kind == "notified" else EVENT_LABELS.get(status, status or ev.kind),
+        "detail": ev.detail,
+        "at": iso(ev.created_at),
     }
 
 

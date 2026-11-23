@@ -81,6 +81,15 @@ def test_job_detail_has_clean_text_resume_and_thresholds(client, db):
     assert client.get("/api/jobs/nope").status_code == 404
 
 
+def test_job_detail_lists_the_timeline_oldest_first(client, db):
+    posting, app_row = add_job(db, resume=True)
+    client.post(f"/api/applications/{app_row.id}/mark-applied", headers=HDR, json={})
+    events = client.get(f"/api/jobs/{posting.id}").json()["events"]
+    assert [e["status"] for e in events] == ["matched", "applied_confirmed"]
+    assert events[1]["label"] == "Marked as applied" and "dashboard" in events[1]["detail"]
+    assert events[0]["at"].endswith("+00:00") or events[0]["at"].endswith("Z")
+
+
 # ---- applying workflow ---------------------------------------------------
 
 def test_mark_applied_uses_tailored_resume_and_records_date(client, db):

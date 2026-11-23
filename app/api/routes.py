@@ -21,7 +21,7 @@ from app.api import serializers as ser
 from app.core.clock import utcnow
 from app.core.db import get_db
 from app.models.job import (
-    Application, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion, SourcePlatform,
+    Application, ApplicationEvent, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion, SourcePlatform,
 )
 
 router = APIRouter(prefix="/api")
@@ -75,6 +75,12 @@ def _ensure_application(db: Session, job: JobPosting) -> Application:
 def _application_payload(db: Session, app_row: Application) -> dict:
     row = _jobs_query(db).filter(Application.id == app_row.id).first()
     return ser.job_row(*row)
+
+
+def _events_for(db: Session, app_row: Application | None) -> list[ApplicationEvent]:
+    if app_row is None:
+        return []
+    return db.query(ApplicationEvent).filter_by(application_id=app_row.id).order_by(ApplicationEvent.id).all()
 
 
 def _check_notes(notes: str | None) -> str | None:
@@ -209,6 +215,7 @@ def job_detail(job_id: str, db: Session = Depends(get_db)):
         "experience_required_years": breakdown.get("experience_required_years"),
         "missing_skills": breakdown.get("missing_skills", []),
         "resume_versions": [ser.resume_summary(v, job.company) for v in versions],
+        "events": [ser.event_summary(e) for e in _events_for(db, row[1])],
         "thresholds": ser.thresholds(),
     }
 
