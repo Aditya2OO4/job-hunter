@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     notify_email_to: str = ""
+    # "each" = one email per job the moment it needs you; "digest" = hold those back and send
+    # one summary a day (see app/notify/digest.py). The digest goes out at digest_time_utc
+    # (HH:MM, UTC - the default 03:30 is 09:00 in India) with up to digest_max_attachments resumes.
+    notify_mode: str = "each"
+    digest_time_utc: str = "03:30"
+    digest_max_attachments: int = 8
 
     # --- Matching thresholds ---
     min_match_score_to_tailor: float = 0.50

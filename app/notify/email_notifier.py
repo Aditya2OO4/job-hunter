@@ -19,7 +19,12 @@ from app.models.job import JobPosting, Application, ApplicationStatus
 logger = logging.getLogger(__name__)
 
 
-def _send_email(subject: str, body: str, attachment_path: str | None = None) -> bool:
+def digest_mode() -> bool:
+    """True when per-job emails are held back for the daily digest."""
+    return settings.notify_mode.strip().lower() == "digest"
+
+
+def _send_email(subject: str, body: str, attachments: list[str] | None = None) -> bool:
     if not settings.smtp_username or not settings.notify_email_to:
         logger.warning("Email not configured (SMTP_USERNAME/NOTIFY_EMAIL_TO missing) - skipping notification")
         return False
@@ -30,10 +35,17 @@ def _send_email(subject: str, body: str, attachment_path: str | None = None) -> 
     msg["Subject"] = subject
     msg.attach(MIMEText(body, "plain"))
 
-    if attachment_path and os.path.isfile(attachment_path):
-        with open(attachment_path, "rb") as f:
+    used_names: set[str] = set()
+    for path in attachments or []:
+        if not os.path.isfile(path):
+            continue
+        name = os.path.basename(path)
+        if name in used_names:  # two jobs can share a file name; mail clients overwrite on save
+            name = f"{len(used_names)}_{name}"
+        used_names.add(name)
+        with open(path, "rb") as f:
             part = MIMEApplication(f.read(), _subtype="pdf")
-        part.add_header("Content-Disposition", "attachment", filename=os.path.basename(attachment_path))
+        part.add_header("Content-Disposition", "attachment", filename=name)
         msg.attach(part)
 
     try:
@@ -64,7 +76,7 @@ Reason: {reason}
 
 {_next_step(application, resume_path)}
 """
-    return _send_email(subject, body, resume_path)
+    return _send_email(subject, body, [resume_path] if resume_path else None)
 
 
 def _next_step(application: Application, resume_path: str | None) -> str:
