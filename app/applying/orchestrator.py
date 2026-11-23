@@ -59,7 +59,8 @@ def apply_to_job(db: Session, application: Application) -> Application:
             application.status_detail = detail
             application.applied_at = utcnow()
             db.commit()
-            email_notifier.notify_auto_applied(job, application)
+            if not email_notifier.digest_mode():  # in digest mode it goes in the daily summary
+                email_notifier.notify_auto_applied(job, application)
             return application
         else:
             logger.info(f"API submit failed for job {job.id}, falling back to autofill: {detail}")
@@ -91,6 +92,8 @@ def _mark_manual_needed(
 def _notify_manual(
     db: Session, job: JobPosting, application: Application, detail: str, resume_path: str | None = None
 ) -> None:
+    if email_notifier.digest_mode():
+        return  # notified_at stays empty; the daily digest picks this job up
     # Only record notified_at if the email actually went out, so a broken SMTP
     # config is visible in the DB instead of looking like the user was told.
     if email_notifier.notify_manual_action_needed(job, application, detail, resume_path):
