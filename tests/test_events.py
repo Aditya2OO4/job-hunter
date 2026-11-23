@@ -53,3 +53,18 @@ def test_emailing_is_logged_once(db):
     app_row.notified_at = utcnow()
     db.commit()
     assert _history(db, app_row) == [("status", S.matched), ("notified", None)]
+
+
+def test_bootstrap_backfills_only_applications_without_history(db):
+    import bootstrap_db
+
+    old = _app(db, source_job_id="old")
+    db.query(ApplicationEvent).delete()  # simulate a row from before the timeline existed
+    db.commit()
+    fresh = _app(db, source_job_id="fresh")
+    old.status_detail = None
+
+    assert bootstrap_db._backfill_events(db) == 1
+    assert bootstrap_db._backfill_events(db) == 0  # idempotent
+    assert _history(db, old) == [("status", S.matched)]
+    assert _history(db, fresh) == [("status", S.matched)]

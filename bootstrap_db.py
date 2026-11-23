@@ -16,7 +16,7 @@ from sqlalchemy import inspect, text
 from app.core.db import Base, engine, SessionLocal
 from app.ingestion.dedup import make_dedup_key
 from app.models import job  # noqa - registers models on Base.metadata
-from app.models.job import JobPosting, SourcePlatform
+from app.models.job import Application, ApplicationEvent, JobPosting, SourcePlatform
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -71,8 +71,27 @@ def _upgrade_existing_tables() -> None:
         db.commit()
         if missing:
             logger.info(f"Backfilled dedup_key on {len(missing)} existing jobs")
+        added = _backfill_events(db)
+        if added:
+            logger.info(f"Gave {added} existing applications a starting timeline event")
     finally:
         db.close()
+
+
+def _backfill_events(db) -> int:
+    """Give applications that predate the timeline one starting event with their current status."""
+    has_events = db.query(ApplicationEvent.application_id).distinct()
+    bare = db.query(Application).filter(Application.id.notin_(has_events)).all()
+    for app_row in bare:
+        db.add(ApplicationEvent(
+            application_id=app_row.id,
+            kind="status",
+            status=app_row.status,
+            detail=app_row.status_detail or "Status when the timeline was introduced",
+            created_at=app_row.updated_at or app_row.created_at,
+        ))
+    db.commit()
+    return len(bare)
 
 
 def main():
