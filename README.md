@@ -183,6 +183,15 @@ celery -A celery_worker beat --loglevel=info
 Ingestion runs every 6 hours (15 jobs max each); tailoring and applying poll every 15 minutes.
 Each task takes a Redis lock so overlapping runs can't tailor or submit the same job twice.
 
+### Emails: one per job, or a daily digest
+
+By default (`NOTIFY_MODE=each`) you get an email the moment a job needs your click. Set
+`NOTIFY_MODE=digest` to hold those back: beat then sends one summary a day at `DIGEST_TIME_UTC`
+(default `03:30`, which is 09:00 in India) listing every job that needs you plus anything the
+pipeline submitted, best match first, with up to `DIGEST_MAX_ATTACHMENTS` (8) tailored resumes
+attached. Jobs are marked as emailed only after the mail goes out, so a failed send is retried
+in the next digest. Needs `SMTP_USERNAME` and `NOTIFY_EMAIL_TO`, like the per-job emails.
+
 ## Dashboard
 
 ```powershell
@@ -197,6 +206,10 @@ python run_dashboard.py       # http://127.0.0.1:8000
 - **Pulls**: one row per pull. Open one to see every job it found in your field (picked for tailoring,
   passed but over the cap, or under the threshold) with a link to apply by hand, plus how many jobs
   each source returned. A source that failed (bad key, blocked feed) is flagged in red.
+
+Opening a job also shows its **History**: every step the application went through (matched,
+tailored, emailed, applied, undone...) with the reason and when, newest first. It is written
+automatically on every status change, so it covers the pipeline and your own clicks alike.
 
 Which resume an application used is `applications.resume_version_id`. When you apply
 yourself, **Mark applied** asks which resume you used: the tailored one, one from another
@@ -241,5 +254,7 @@ GitHub Actions runs the same suite (browser tests included) on every push and pu
 - `app/ingestion/company_boards.py`, `remote_boards.py` - the keyless sources
 - `app/matching/skills.py`, `scorer.py`, `filters.py` - skill extraction, scoring, fit filters
 - `app/core/llm_budget.py` - Groq pacing and daily budget
+- `app/notify/` - per-job emails (`email_notifier.py`) and the daily digest (`digest.py`)
+- `app/models/job.py` - tables, plus the hook that records the application history
 - `resume_master.json` - your single source of truth for resume content; tailoring only ever
   selects and rewords what is in here
