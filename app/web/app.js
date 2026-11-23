@@ -739,6 +739,16 @@ function jobActions(d) {
   return `<div class="actions">${out.join("")}</div>`;
 }
 
+function timeline(events) {
+  if (!events?.length) return "";
+  const items = events
+    .slice()
+    .reverse() // newest first, so the current state is on top
+    .map((e) => `<li><div class="tl-label">${esc(e.label)}<span class="tl-when" title="${esc(fmtFull(e.at))}">${esc(rel(e.at))}</span></div>${e.detail ? `<div class="tl-detail">${esc(e.detail)}</div>` : ""}</li>`)
+    .join("");
+  return `<section class="d-sec"><h3>History</h3><ol class="timeline">${items}</ol></section>`;
+}
+
 function jobDrawer(d) {
   const r = d.resume;
   const applied = APPLIED_STATES.includes(d.status) || d.status === "rejected";
@@ -784,6 +794,7 @@ function jobDrawer(d) {
             <input type="date" data-change="applied-date" value="${esc(localDateValue(d.applied_at))}"></label></section>`
         : ""
     }
+    ${timeline(d.events)}
     <section class="d-sec"><h3>Notes</h3>
       <label class="field"><span class="muted">Only you see these</span><textarea id="notes" maxlength="5000" placeholder="Referral, recruiter name, interview dates">${esc(d.notes || "")}</textarea></label>
       <div class="actions"><button class="btn btn-sm" data-action="save-notes" data-app="${esc(d.application_id)}">Save notes</button></div></section>

@@ -180,6 +180,10 @@ def test_change_resume_then_undo_applied(page, site):
     page.get_by_role("button", name="Undo applied").click()
     page.wait_for_selector("#drawer .chip:has-text('Apply manually')")
     assert page.locator("#drawer input[type=date]").count() == 0       # no applied date any more
+    history = page.locator("#drawer .timeline li")
+    expect(history.first).to_contain_text("Needs a manual apply")     # newest step on top
+    expect(history.first).to_contain_text("from the dashboard")
+    assert page.locator("#drawer .timeline li").count() >= 2
     assert not page.errors
 
 
