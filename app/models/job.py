@@ -10,9 +10,9 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    String, Text, Float, DateTime, ForeignKey, Enum, JSON, UniqueConstraint
+    String, Text, Float, DateTime, ForeignKey, Enum, JSON, UniqueConstraint, Integer, event, inspect
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, Session
 
 from app.core.clock import utcnow
 from app.core.db import Base
@@ -121,6 +121,28 @@ class Application(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     job_posting: Mapped["JobPosting"] = relationship(back_populates="applications")
+    events: Mapped[list["ApplicationEvent"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", order_by="ApplicationEvent.id"
+    )
+
+
+class ApplicationEvent(Base):
+    """
+    One step in an application's history (matched, tailored, emailed, applied...).
+    Written automatically whenever an Application's status changes or it is emailed,
+    see _record_application_events below, so no caller has to remember to log it.
+    """
+    __tablename__ = "application_events"
+
+    # Integer key so "oldest first" is insertion order even when two events share a timestamp.
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    application_id: Mapped[str] = mapped_column(String, ForeignKey("applications.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)  # "status" | "notified"
+    status: Mapped[ApplicationStatus] = mapped_column(Enum(ApplicationStatus), nullable=True)
+    detail: Mapped[str] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    application: Mapped["Application"] = relationship(back_populates="events")
 
 
 class PullRun(Base):
@@ -161,3 +183,24 @@ class PullRunJob(Base):
     note: Mapped[str] = mapped_column(Text, nullable=True)  # why it is not "selected"
 
     run: Mapped["PullRun"] = relationship(back_populates="jobs")
+
+
+@event.listens_for(Session, "before_flush")
+def _record_application_events(session: Session, flush_context, instances) -> None:
+    """Log a timeline event for every new Application, status change, and first email sent."""
+    for obj in list(session.new):
+        if isinstance(obj, Application):
+            obj.events.append(ApplicationEvent(
+                kind="status", status=obj.status or ApplicationStatus.matched, detail=obj.status_detail,
+            ))
+    for obj in list(session.dirty):
+        if not isinstance(obj, Application):
+            continue
+        attrs = inspect(obj).attrs
+        status_hist = attrs.status.history
+        # After a commit the old value is expired and not reported, so don't require one.
+        if status_hist.added and status_hist.added != status_hist.deleted:
+            obj.events.append(ApplicationEvent(kind="status", status=obj.status, detail=obj.status_detail))
+        notified_hist = attrs.notified_at.history
+        if notified_hist.added and notified_hist.added[0] is not None:
+            obj.events.append(ApplicationEvent(kind="notified", detail="Emailed you about this job"))
