@@ -71,6 +71,12 @@ def site(tmp_path, monkeypatch):
         run = PullRun(stats={"pulled": 9, "per_source": {"adzuna": 7, "remoteok": 2, "jooble": "error: 403"}})
         run.jobs.append(PullRunJob(bucket="selected", source="adzuna", title="Pulled Role", company="Delta",
                                    apply_url="https://delta.test/1", match_score=0.7))
+        run.jobs.append(PullRunJob(
+            bucket="over_cap", source="adzuna", title="Capped Role", company="Epsilon", apply_url="https://epsilon.test/1",
+            match_score=0.9, matched_skills=["python"],
+            snapshot={"source_job_id": "cap-1", "apply_type": "link_only", "jd_raw_text": "python and fastapi",
+                      "match_breakdown": {"matched_skills": ["python", "fastapi"], "passes_threshold": True}},
+        ))
         db.add(run)
         db.commit()
 
@@ -207,4 +213,28 @@ def test_pull_page_shows_jobs_fetched_per_source_and_flags_failures(page, site):
     assert sources.all_inner_texts() == ["adzuna 7", "remoteok 2", "jooble failed"]
     expect(page.locator(".sources .src-bad")).to_have_count(1)
     assert page.locator(".sources .src-bad").get_attribute("title") == "error: 403"
+    assert not page.errors
+
+
+def test_tailor_button_saves_an_over_cap_job_and_opens_it(page, site, tmp_path, monkeypatch):
+    from app.tailoring import orchestrator as tailoring
+
+    pdf = tmp_path / "capped.pdf"
+    pdf.write_bytes(PDF)
+    monkeypatch.setattr(tailoring, "rewrite_bullets", lambda bullets, jd: {b["id"]: b["text"] for b in bullets})
+    monkeypatch.setattr(tailoring, "generate_resume_pdf", lambda sections, mapping, **kw: str(pdf))
+
+    page.goto(site + "/#/pulls")
+    page.locator("tbody tr").first.click()
+    page.wait_for_selector(".sources")
+    capped = page.locator("tbody tr", has_text="Capped Role")
+    expect(capped.get_by_role("button", name="Tailor resume")).to_have_count(1)
+    expect(page.locator("tbody tr", has_text="Pulled Role").get_by_role("button", name="Tailor resume")).to_have_count(0)
+
+    capped.get_by_role("button", name="Tailor resume").click()
+    page.wait_for_selector("#drawer.on .d-title")
+    assert "job=" in page.url
+    expect(page.locator("#drawer")).to_contain_text("Capped Role")
+    expect(page.locator("tbody tr", has_text="Capped Role").get_by_role("button", name="Tailor resume")).to_have_count(0)
+    expect(page.locator("tbody tr", has_text="Capped Role")).to_contain_text("Resume ready")
     assert not page.errors

@@ -320,3 +320,5 @@ tbody tr.is-open { background: var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) {
   .drawer, .drawer.on, .scrim { transition: none; }
 }
+
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }

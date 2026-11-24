@@ -607,7 +607,9 @@ function renderPullDetail() {
         <td><span class="chip chip-${BUCKET[j.bucket].cls}">${esc(BUCKET[j.bucket].label)}</span>${
           j.status ? `<div class="job-sub">${chip(j.status)}</div>` : ""
         }</td>
-        <td>${link ? `<a class="btn btn-sm btn-primary" data-action="none" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ""}</td>
+        <td><div class="row-actions">${
+          j.can_tailor ? `<button class="btn btn-sm" data-action="tailor-pull" data-id="${esc(j.id)}">Tailor resume</button>` : ""
+        }${link ? `<a class="btn btn-sm btn-primary" data-action="none" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ""}</div></td>
       </tr>`;
     })
     .join("");
@@ -615,7 +617,7 @@ function renderPullDetail() {
   $("#view").innerHTML = `<div class="view-head"><div>
       <p class="muted"><a href="#/pulls">All pulls</a></p>
       <h2 class="view-title">Pull of ${esc(fmtFull(run.started_at))}</h2>
-      <p class="view-lede">${run.total} jobs in your field out of ${run.pulled ?? "?"} fetched. Only the picked ones get a tailored resume; apply to the rest from their posting.</p>
+      <p class="view-lede">${run.total} jobs in your field out of ${run.pulled ?? "?"} fetched. The picked ones get a tailored resume on their own; press Tailor resume on any other job that passed, or apply from its posting.</p>
       ${sourceSummary(run.per_source)}</div></div>
     <div class="filters">${pill("", "All", run.total)}${pill("selected", "Picked for tailoring", run.counts.selected)}${pill(
       "over_cap", "Passed, over the cap", run.counts.over_cap)}${pill("below", "Under threshold", run.counts.below)}</div>
@@ -982,6 +984,25 @@ const handlers = {
     writeHash(tab, params, { replace: true });
     state.listKey = listKeyOf(tab, params);
     renderPullDetail();
+  },
+  "tailor-pull": async (el) => {
+    // Saves an over-cap job if needed, then tailors it (one Groq call), so it can take a few seconds.
+    const label = el.textContent;
+    el.disabled = true;
+    el.textContent = "Tailoring...";
+    el.setAttribute("aria-busy", "true");
+    try {
+      const res = await api(`/pulls/jobs/${encodeURIComponent(el.dataset.id)}/tailor`, { method: "POST" });
+      toast(res.created ? "Tailored resume ready" : "This job already had a tailored resume");
+      await loadPullDetail(state.pull.id);
+      navigateDrawer("job", res.job_id);
+    } finally {
+      if (el.isConnected) {
+        el.disabled = false;
+        el.textContent = label;
+        el.removeAttribute("aria-busy");
+      }
+    }
   },
   none: () => {}, // links inside clickable rows: let the browser follow them, don't open the drawer
   "close-drawer": () => navigateDrawer(),
