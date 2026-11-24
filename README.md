@@ -206,6 +206,9 @@ python run_dashboard.py       # http://127.0.0.1:8000
 - **Pulls**: one row per pull. Open one to see every job it found in your field (picked for tailoring,
   passed but over the cap, or under the threshold) with a link to apply by hand, plus how many jobs
   each source returned. A source that failed (bad key, blocked feed) is flagged in red.
+  **Tailor resume** on a row saves a job that was over the cap (its text is kept for
+  `MAX_JOB_AGE_DAYS`, after which only the posting link remains), makes its resume with the same
+  one Groq call as a normal run, and opens it. Asking again returns the existing resume.
 
 Opening a job also shows its **History**: every step the application went through (matched,
 tailored, emailed, applied, undone...) with the reason and when, newest first. It is written
