@@ -150,6 +150,8 @@ def pull_job(row: PullRunJob, status: ApplicationStatus | None) -> dict:
         "matched_skills": row.matched_skills or [],
         "note": row.note,
         "status": status.value if status else None,
+        # A saved job waiting in "matched", or an over-cap one we still hold the text of.
+        "can_tailor": status == ApplicationStatus.matched or (row.job_posting_id is None and bool(row.snapshot)),
     }
 
 

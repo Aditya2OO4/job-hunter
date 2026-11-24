@@ -8,6 +8,8 @@ that application used.
 """
 import csv
 import io
+import logging
+import threading
 import uuid
 from datetime import datetime, timedelta
 
@@ -20,11 +22,18 @@ from sqlalchemy.orm import Session, aliased
 from app.api import serializers as ser
 from app.core.clock import utcnow
 from app.core.db import get_db
+from app.ingestion.persistence import upsert_job
 from app.models.job import (
-    Application, ApplicationEvent, ApplicationStatus, JobPosting, PullRun, PullRunJob, ResumeVersion, SourcePlatform,
+    Application, ApplicationEvent, ApplicationStatus, ApplyType, JobPosting, PullRun, PullRunJob, ResumeVersion,
+    SourcePlatform,
 )
+from app.tailoring.orchestrator import tailor_for_job
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
+
+# One tailoring at a time: a double click must not make two resumes, and the Groq pacing is per call.
+_tailor_lock = threading.Lock()
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 S = ApplicationStatus
@@ -414,6 +423,63 @@ def pull_detail(run_id: str, db: Session = Depends(get_db)):
     for row, _ in rows:
         counts[row.bucket] = counts.get(row.bucket, 0) + 1
     return {**ser.pull_run(run, counts), "jobs": [ser.pull_job(row, status) for row, status in rows]}
+
+
+@router.post("/pulls/jobs/{pull_job_id}/tailor")
+def tailor_pull_job(pull_job_id: str, db: Session = Depends(get_db)):
+    """
+    Make a tailored resume for one job of a pull. A job that was over the cap is saved first
+    (from the snapshot taken at pull time); one that is already saved is just tailored.
+    Asking again returns the resume that exists instead of spending Groq tokens twice.
+    """
+    row = db.get(PullRunJob, pull_job_id)
+    if not row:
+        raise HTTPException(404, "Pull job not found")
+
+    with _tailor_lock:
+        posting = db.get(JobPosting, row.job_posting_id) if row.job_posting_id else None
+        if posting is None:
+            snap = row.snapshot
+            if not snap:
+                raise HTTPException(409, "This job can't be tailored from here. Only jobs that passed every filter "
+                                         "can, and only while the pull is recent. Apply from the posting instead.")
+            posting, outcome = upsert_job(db, {
+                "source": SourcePlatform(row.source),
+                "source_job_id": snap["source_job_id"],
+                "apply_url": row.apply_url,
+                "apply_type": ApplyType(snap["apply_type"]),
+                "title": row.title,
+                "company": row.company,
+                "location": row.location,
+                "remote": row.remote,
+                "jd_raw_text": snap["jd_raw_text"],
+                "posted_at": row.posted_at,
+                "match_score": row.match_score,
+                "match_breakdown": snap["match_breakdown"],
+                "passes": True,
+            })
+            if posting is None:
+                raise HTTPException(422, "This job has no id from its source, so it can't be saved")
+            row.job_posting_id = posting.id
+            db.commit()
+
+        existing = (
+            db.query(ResumeVersion)
+            .filter(ResumeVersion.job_posting_id == posting.id, ResumeVersion.origin == "tailored")
+            .order_by(ResumeVersion.created_at.desc())
+            .first()
+        )
+        if existing:
+            return {"job_id": posting.id, "resume_id": existing.id, "created": False}
+        try:
+            version = tailor_for_job(db, posting)
+        except Exception as e:
+            logger.exception(f"Tailoring failed for job {posting.id}")
+            db.rollback()
+            raise HTTPException(500, f"Tailoring failed: {e}")
+        if version is None:
+            raise HTTPException(409, "This job scores below your tailoring threshold, so no resume was made")
+        return {"job_id": posting.id, "resume_id": version.id, "created": True}
 
 
 # ---------------------------------------------------------------- resumes

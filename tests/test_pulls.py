@@ -120,3 +120,102 @@ def test_over_cap_rows_keep_a_snapshot_and_old_ones_are_cleared(monkeypatch, db)
     db.refresh(old)
     assert all(r.snapshot is None for r in old.jobs)
     assert any(r.snapshot for r in db.query(PullRunJob).filter(PullRunJob.run_id != old.id))
+
+
+# ---------------------------------------------------------------- tailor from the Pulls page
+
+HDR = {"X-Requested-With": "job-hunter"}
+
+
+@pytest.fixture
+def pulled(monkeypatch, db):
+    """A recorded run: 1 selected + saved, 2 over the cap (never saved). Groq and the PDF step are stubbed."""
+    from app.tailoring import orchestrator as tailoring
+
+    calls = []
+    monkeypatch.setattr(tailoring, "rewrite_bullets", lambda bullets, jd: calls.append(jd) or {b["id"]: b["text"] for b in bullets})
+    monkeypatch.setattr(tailoring, "generate_resume_pdf", lambda sections, mapping, **kw: "x.pdf")
+    jobs = [make_job(source_job_id=str(i), company=f"Co{i}", jd_raw_text=JD) for i in range(3)]
+    scored, stats, listing = _run(monkeypatch, jobs, limit=1)
+    persist_pipeline_results(db, scored)
+    run = record_pull_run(db, stats, listing)
+    by = {}
+    for r in run.jobs:
+        by.setdefault(r.bucket, []).append(r)
+    return run, by, calls
+
+
+def test_tailoring_an_over_cap_job_saves_it_and_links_the_row(db, client, pulled):
+    from app.models.job import Application, ApplicationStatus, JobPosting, ResumeVersion
+
+    run, by, calls = pulled
+    row = by["over_cap"][0]
+    listed = {j["id"]: j for j in client.get(f"/api/pulls/{run.id}").json()["jobs"]}
+    assert listed[row.id]["can_tailor"] is True and listed[row.id]["job_id"] is None
+    assert db.query(JobPosting).count() == 1
+
+    res = client.post(f"/api/pulls/jobs/{row.id}/tailor", headers=HDR)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["created"] is True
+    posting = db.get(JobPosting, body["job_id"])
+    assert posting.company == row.company and posting.jd_raw_text == JD and posting.apply_type.value == "link_only"
+    assert db.get(ResumeVersion, body["resume_id"]).job_posting_id == posting.id
+    assert db.query(Application).filter_by(job_posting_id=posting.id).one().status == ApplicationStatus.tailored
+    db.refresh(row)
+    assert row.job_posting_id == posting.id and len(calls) == 1
+
+    listed = {j["id"]: j for j in client.get(f"/api/pulls/{run.id}").json()["jobs"]}
+    assert listed[row.id]["job_id"] == posting.id and listed[row.id]["status"] == "tailored"
+    assert listed[row.id]["can_tailor"] is False
+
+
+def test_tailoring_twice_reuses_the_resume_and_spends_nothing(db, client, pulled):
+    from app.models.job import ResumeVersion
+
+    _, by, calls = pulled
+    row = by["over_cap"][0]
+    first = client.post(f"/api/pulls/jobs/{row.id}/tailor", headers=HDR).json()
+    again = client.post(f"/api/pulls/jobs/{row.id}/tailor", headers=HDR).json()
+    assert again == {**first, "created": False}
+    assert db.query(ResumeVersion).count() == 1 and len(calls) == 1
+
+
+def test_a_picked_job_still_waiting_in_matched_can_be_tailored(db, client, pulled):
+    run, by, calls = pulled
+    row = by["selected"][0]
+    listed = {j["id"]: j for j in client.get(f"/api/pulls/{run.id}").json()["jobs"]}
+    assert listed[row.id]["can_tailor"] is True and listed[row.id]["status"] == "matched"
+    res = client.post(f"/api/pulls/jobs/{row.id}/tailor", headers=HDR).json()
+    assert res["job_id"] == row.job_posting_id and res["created"] is True
+
+
+def test_tailoring_refuses_rows_it_cannot_save(db, client, pulled):
+    run, by, _ = pulled
+    assert client.post("/api/pulls/jobs/nope/tailor", headers=HDR).status_code == 404
+
+    expired = by["over_cap"][1]
+    expired.snapshot = None  # cleared once the pull aged out
+    db.commit()
+    res = client.post(f"/api/pulls/jobs/{expired.id}/tailor", headers=HDR)
+    assert res.status_code == 409 and "Apply from the posting" in res.json()["detail"]
+    listed = {j["id"]: j for j in client.get(f"/api/pulls/{run.id}").json()["jobs"]}
+    assert listed[expired.id]["can_tailor"] is False
+    assert client.post(f"/api/pulls/jobs/{expired.id}/tailor").status_code == 403  # needs the CSRF header
+
+
+def test_a_failed_tailoring_reports_it_and_keeps_the_saved_job(db, client, pulled, monkeypatch):
+    from app.api import routes
+    from app.models.job import JobPosting
+
+    _, by, _ = pulled
+    row = by["over_cap"][0]
+
+    def boom(db, job):
+        raise RuntimeError("pdf engine down")
+
+    monkeypatch.setattr(routes, "tailor_for_job", boom)
+    res = client.post(f"/api/pulls/jobs/{row.id}/tailor", headers=HDR)
+    assert res.status_code == 500 and "pdf engine down" in res.json()["detail"]
+    db.refresh(row)
+    assert row.job_posting_id and db.get(JobPosting, row.job_posting_id)  # saved, so a retry just tailors it
