@@ -29,6 +29,7 @@ _ADDED_COLUMNS = [
     ("applications", "notes", "TEXT"),
     ("resume_versions", "origin", "VARCHAR"),
     ("resume_versions", "label", "VARCHAR"),
+    ("pull_run_jobs", "snapshot", "JSON"),
 ]
 
 

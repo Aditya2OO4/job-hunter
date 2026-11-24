@@ -181,6 +181,9 @@ class PullRunJob(Base):
     match_score: Mapped[float] = mapped_column(Float, nullable=True)
     matched_skills: Mapped[list] = mapped_column(JSON, default=list)
     note: Mapped[str] = mapped_column(Text, nullable=True)  # why it is not "selected"
+    # Everything needed to save and tailor an "over_cap" job later (source_job_id, apply_type,
+    # jd_raw_text, match_breakdown). Cleared once the run is older than MAX_JOB_AGE_DAYS.
+    snapshot: Mapped[dict] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     run: Mapped["PullRun"] = relationship(back_populates="jobs")
 

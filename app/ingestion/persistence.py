@@ -4,7 +4,7 @@ deduplicating on (source, source_job_id) via the DB unique constraint.
 """
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -178,8 +178,15 @@ def record_pull_run(db: Session, stats: dict, listing: list[dict]) -> PullRun:
             match_score=e.get("match_score"),
             matched_skills=e.get("matched_skills", []),
             note=e.get("note"),
+            snapshot=json.loads(json.dumps(e["snapshot"], default=str)) if e.get("snapshot") else None,
         ))
     db.add(run)
+    # Postings that old are filtered out of every pull, so their snapshots can never be tailored.
+    cutoff = utcnow() - timedelta(days=settings.max_job_age_days)
+    stale = db.query(PullRun.id).filter(PullRun.started_at < cutoff)
+    db.query(PullRunJob).filter(PullRunJob.run_id.in_(stale), PullRunJob.snapshot.isnot(None)).update(
+        {PullRunJob.snapshot: None}, synchronize_session=False
+    )
     db.commit()
     return run
 

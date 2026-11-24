@@ -99,3 +99,24 @@ def test_pulls_api_404_and_newest_first(db, client):
         db.add(run)
     db.commit()
     assert [r["pulled"] for r in client.get("/api/pulls").json()["items"]] == [2, 1]
+
+
+def test_over_cap_rows_keep_a_snapshot_and_old_ones_are_cleared(monkeypatch, db):
+    from datetime import timedelta
+    from app.core.clock import utcnow
+
+    jobs = [make_job(source_job_id=str(i), company=f"Co{i}", jd_raw_text=JD) for i in range(3)]
+    scored, stats, listing = _run(monkeypatch, jobs, limit=1)
+    old = record_pull_run(db, stats, listing)
+    rows = {r.bucket: r for r in old.jobs}
+    assert rows["selected"].snapshot is None
+    snap = next(r for r in old.jobs if r.bucket == "over_cap").snapshot
+    assert snap["jd_raw_text"] == JD and snap["apply_type"] == "link_only" and snap["source_job_id"]
+    assert snap["match_breakdown"]["matched_skills"]
+
+    old.started_at = utcnow() - timedelta(days=30)
+    db.commit()
+    record_pull_run(db, stats, listing)  # the next run prunes snapshots of runs past MAX_JOB_AGE_DAYS
+    db.refresh(old)
+    assert all(r.snapshot is None for r in old.jobs)
+    assert any(r.snapshot for r in db.query(PullRunJob).filter(PullRunJob.run_id != old.id))

@@ -108,13 +108,13 @@ def select_jobs(ranked: list[dict], limit: int) -> tuple[list[dict], list[dict]]
 
 
 def _listing_entry(job: dict, bucket: str) -> dict:
-    """What the Pulls page shows for one job (no JD text)."""
+    """What the Pulls page shows for one job (over-cap jobs also carry a snapshot to tailor from)."""
     note = None
     if bucket == "over_cap":
         note = "Passed every filter, but past this run's cap, so it gets no tailored resume"
     elif bucket == "below":
         note = job.get("skip_reason")
-    return {
+    entry = {
         "bucket": bucket,
         "source": job["source"].value,
         "source_job_id": job.get("source_job_id"),
@@ -128,6 +128,15 @@ def _listing_entry(job: dict, bucket: str) -> dict:
         "matched_skills": job["match_breakdown"].get("matched_skills", []),
         "note": note,
     }
+    if bucket == "over_cap":
+        # Kept so "Tailor this job" can save it later without refetching anything.
+        entry["snapshot"] = {
+            "source_job_id": job.get("source_job_id"),
+            "apply_type": job["apply_type"].value,
+            "jd_raw_text": job["jd_raw_text"],
+            "match_breakdown": job["match_breakdown"],
+        }
+    return entry
 
 
 def run_pipeline(
