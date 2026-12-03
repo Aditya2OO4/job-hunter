@@ -132,6 +132,10 @@ class Settings(BaseSettings):
     # unauthenticated submission is rejected in practice. Off by default so every
     # job goes straight to autofill instead of burning a doomed request first.
     enable_api_submit: bool = False
+    # Fill AND submit Greenhouse/Lever application forms in a browser when nothing is left
+    # that needs a human (no CAPTCHA, no required questions we cannot answer). Counted as
+    # applied only when the page confirms it. Anything else falls back to autofill + email.
+    auto_submit: bool = False
 
     # --- Dashboard (app/api) ---
     # Loopback only by default: the dashboard exposes your resume and phone number.

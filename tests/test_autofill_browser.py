@@ -55,3 +55,47 @@ def test_single_full_name_field(page, tmp_path):
     fill_form(page, get_candidate(), str(tmp_path / "none.pdf"))
     v = _values(page)
     assert v["name"] == "Aditya Sunil Nalla" and v["company_name"] == ""
+
+
+# --- auto-submit ---------------------------------------------------------------
+
+from app.applying.browser_autofill import submit_on_page
+
+SUBMITTABLE = """
+<form onsubmit="event.preventDefault(); document.body.innerHTML = '<h1>Thank you for applying.</h1>'">
+  <input id="first_name" name="first_name" required><input id="last_name" name="last_name" required>
+  <input type="email" name="email" required><input type="tel" name="phone">
+  <input type="file" name="resume" required>
+  <button type="submit">Submit application</button>
+</form>"""
+
+
+def _pdf(tmp_path):
+    pdf = tmp_path / "r.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    return str(pdf)
+
+
+def test_submits_and_reports_confirmation(page, tmp_path):
+    page.set_content(SUBMITTABLE)
+    outcome, detail = submit_on_page(page, get_candidate(), _pdf(tmp_path))
+    assert outcome == "submitted", detail
+
+
+def test_does_not_submit_with_unanswerable_required_question(page, tmp_path):
+    page.set_content(SUBMITTABLE.replace("<button", '<textarea name="why" required></textarea><button'))
+    outcome, detail = submit_on_page(page, get_candidate(), _pdf(tmp_path))
+    assert outcome == "not_submitted" and "why" in detail
+    assert "Thank you" not in page.inner_text("body")  # the form was never sent
+
+
+def test_does_not_submit_behind_a_captcha(page, tmp_path):
+    page.set_content(SUBMITTABLE.replace("<button", '<div class="g-recaptcha"></div><button'))
+    outcome, detail = submit_on_page(page, get_candidate(), _pdf(tmp_path))
+    assert outcome == "not_submitted" and "CAPTCHA" in detail
+
+
+def test_click_without_confirmation_is_reported_as_unconfirmed(page, tmp_path):
+    page.set_content(SUBMITTABLE.replace("document.body.innerHTML = '<h1>Thank you for applying.</h1>'", "void 0"))
+    outcome, _ = submit_on_page(page, get_candidate(), _pdf(tmp_path))
+    assert outcome == "unconfirmed"

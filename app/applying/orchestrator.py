@@ -66,6 +66,23 @@ def apply_to_job(db: Session, application: Application) -> Application:
             logger.info(f"API submit failed for job {job.id}, falling back to autofill: {detail}")
             # fall through to Tier 2
 
+    # --- Tier 1b: browser auto-submit (opt-in), Greenhouse/Lever forms only ---
+    if settings.auto_submit and (ats := parse_ats_url(job.apply_url)):
+        outcome, detail = browser_autofill.submit_application(_form_url(job.apply_url, ats[0]), resume_path)
+        if outcome == "submitted":
+            application.status = ApplicationStatus.auto_applied
+            application.status_detail = detail
+            application.applied_at = utcnow()
+            db.commit()
+            if not email_notifier.digest_mode():
+                email_notifier.notify_auto_applied(job, application)
+            return application
+        if outcome == "unconfirmed":
+            # It may have gone through; do not autofill again, tell the user to check.
+            return _mark_manual_needed(db, job, application, detail, resume_path)
+        logger.info(f"Auto-submit not possible for job {job.id}: {detail}")
+        # fall through to Tier 2
+
     # --- Tier 2: Browser autofill, human clicks submit ---
     success, detail = browser_autofill.autofill_application(job.apply_url, resume_path)
     if success:
@@ -77,6 +94,13 @@ def apply_to_job(db: Session, application: Application) -> Application:
 
     # --- Tier 3: Nothing automatable, just notify with link ---
     return _mark_manual_needed(db, job, application, detail, resume_path)
+
+
+def _form_url(apply_url: str, platform: SourcePlatform) -> str:
+    """Lever shows the form on /apply, not on the posting page."""
+    if platform == SourcePlatform.lever and not apply_url.rstrip("/").endswith("/apply"):
+        return apply_url.split("?")[0].rstrip("/") + "/apply"
+    return apply_url
 
 
 def _mark_manual_needed(

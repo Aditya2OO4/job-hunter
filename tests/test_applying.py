@@ -185,3 +185,45 @@ def test_lock_released_even_if_body_raises(monkeypatch):
     except ValueError:
         pass
     assert fake.store == {}
+
+
+def _stub_submit(monkeypatch, outcome, detail="d"):
+    monkeypatch.setattr(settings, "auto_submit", True)
+    calls = _stub_io(monkeypatch)
+    seen = []
+    monkeypatch.setattr(browser_autofill, "submit_application", lambda url, path: seen.append(url) or (outcome, detail))
+    return calls, seen
+
+
+def test_auto_submit_marks_applied_when_the_page_confirms(db, monkeypatch):
+    calls, seen = _stub_submit(monkeypatch, "submitted")
+    app_row = _tailored_app(db, match_score=0.9, apply_url="https://boards.greenhouse.io/acme/jobs/123")
+    orchestrator.apply_to_job(db, app_row)
+    assert app_row.status == ApplicationStatus.auto_applied and app_row.applied_at is not None
+    assert seen and calls["autofill"] == 0
+
+
+def test_auto_submit_falls_back_to_autofill_when_not_possible(db, monkeypatch):
+    calls, _ = _stub_submit(monkeypatch, "not_submitted", "CAPTCHA")
+    app_row = _tailored_app(db, match_score=0.9, apply_url="https://boards.greenhouse.io/acme/jobs/123")
+    orchestrator.apply_to_job(db, app_row)
+    assert app_row.status == ApplicationStatus.awaiting_user_review and calls["autofill"] == 1
+
+
+def test_unconfirmed_submit_is_not_retried_or_counted_as_applied(db, monkeypatch):
+    calls, _ = _stub_submit(monkeypatch, "unconfirmed", "check your inbox")
+    app_row = _tailored_app(db, match_score=0.9, apply_url="https://boards.greenhouse.io/acme/jobs/123")
+    orchestrator.apply_to_job(db, app_row)
+    assert app_row.status == ApplicationStatus.manual_needed and calls["autofill"] == 0
+
+
+def test_auto_submit_skips_non_ats_pages_and_low_scores(db, monkeypatch):
+    calls, seen = _stub_submit(monkeypatch, "submitted")
+    orchestrator.apply_to_job(db, _tailored_app(db, match_score=0.9, apply_url="https://example.com/careers/1"))
+    orchestrator.apply_to_job(db, _tailored_app(db, match_score=0.6, apply_url="https://boards.greenhouse.io/acme/jobs/9"))
+    assert seen == []
+
+
+def test_lever_form_url_gets_apply_suffix():
+    from app.models.job import SourcePlatform
+    assert orchestrator._form_url("https://jobs.lever.co/acme/abc-123?lever-source=x", SourcePlatform.lever)         == "https://jobs.lever.co/acme/abc-123/apply"
