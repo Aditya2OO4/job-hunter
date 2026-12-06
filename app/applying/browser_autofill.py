@@ -23,6 +23,7 @@ from playwright.sync_api import sync_playwright
 
 from app.applying.candidate import get_candidate
 from app.core.config import settings
+from app.ingestion.url_resolver import is_aggregator_url
 
 logger = logging.getLogger(__name__)
 
@@ -105,10 +106,15 @@ def autofill_application(apply_url: str, resume_pdf_path: str) -> tuple[bool, st
             try:
                 page = browser.new_page()
                 page.goto(apply_url, timeout=20000)
+                if is_aggregator_url(page.url):
+                    # e.g. Adzuna's landing page: its only field is Adzuna's own email box.
+                    return False, f"Apply link stays on a job aggregator ({page.url}) - open the employer's posting and apply there"
                 filled = fill_form(page, candidate, resume_pdf_path)
 
                 if not filled:
                     return False, "No recognizable form fields found on apply page - likely needs manual handling"
+                if filled == ["email"]:
+                    return False, "Only an email box was found (likely a job-alert signup, not an application form)"
 
                 page.screenshot(path=screenshot_path, full_page=True)
             finally:

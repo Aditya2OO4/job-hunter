@@ -10,6 +10,9 @@ without Aditya ever having to maintain a company list himself.
 """
 import logging
 import re
+from urllib.parse import urlparse
+
+import httpx
 
 from app.models.job import SourcePlatform, ApplyType
 from app.ingestion import greenhouse, lever
@@ -103,3 +106,40 @@ def upgrade_job_if_possible(job: dict) -> dict:
     job["_resolved_ats_source"] = resolved["source"]
     job["_resolved_ats_job_id"] = resolved["source_job_id"]
     return job
+
+
+# --- Aggregator redirect links -------------------------------------------------
+# Adzuna/Jooble hand out their own redirect links (www.adzuna.in/land/ad/...) rather than
+# the employer's page, so parse_ats_url never matches them and they never reach auto-submit.
+
+AGGREGATOR_HOSTS = ("adzuna.", "jooble.")
+_ATS_LINK_RE = re.compile(
+    r"https?://(?:job-boards|boards)\.greenhouse\.io/[a-zA-Z0-9\-]+/jobs/\d+"
+    r"|https?://jobs\.lever\.co/[a-zA-Z0-9\-]+/[a-zA-Z0-9\-]+"
+)
+
+
+def is_aggregator_url(url: str) -> bool:
+    host = urlparse(url or "").netloc.lower()
+    return any(part in host for part in AGGREGATOR_HOSTS)
+
+
+def resolve_redirect(url: str, timeout: float = 10.0) -> str | None:
+    """
+    Follow an aggregator link to the employer's page. Returns the first Greenhouse/Lever URL
+    found (after HTTP redirects, or linked from the landing page), else the final non-aggregator
+    URL, else None. Never raises.
+    """
+    try:
+        resp = httpx.get(url, follow_redirects=True, timeout=timeout,
+                         headers={"User-Agent": "Mozilla/5.0 (job-hunter)"})
+    except Exception as e:
+        logger.info(f"Could not follow {url}: {e}")
+        return None
+    final = str(resp.url)
+    if parse_ats_url(final):
+        return final
+    m = _ATS_LINK_RE.search(resp.text or "")
+    if m:
+        return m.group(0)
+    return None if is_aggregator_url(final) else final

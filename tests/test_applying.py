@@ -227,3 +227,44 @@ def test_auto_submit_skips_non_ats_pages_and_low_scores(db, monkeypatch):
 def test_lever_form_url_gets_apply_suffix():
     from app.models.job import SourcePlatform
     assert orchestrator._form_url("https://jobs.lever.co/acme/abc-123?lever-source=x", SourcePlatform.lever)         == "https://jobs.lever.co/acme/abc-123/apply"
+
+
+def test_aggregator_link_is_resolved_to_the_ats_page_before_submitting(db, monkeypatch):
+    calls, seen = _stub_submit(monkeypatch, "submitted")
+    monkeypatch.setattr(orchestrator, "resolve_redirect", lambda url: "https://boards.greenhouse.io/acme/jobs/123")
+    app_row = _tailored_app(db, match_score=0.9, apply_url="https://www.adzuna.in/land/ad/42?se=x")
+    orchestrator.apply_to_job(db, app_row)
+    assert seen == ["https://boards.greenhouse.io/acme/jobs/123"]
+    assert app_row.job_posting.apply_url == "https://boards.greenhouse.io/acme/jobs/123"
+    assert app_row.status == ApplicationStatus.auto_applied
+
+
+def test_unresolvable_aggregator_link_is_left_alone(db, monkeypatch):
+    calls, seen = _stub_submit(monkeypatch, "submitted")
+    monkeypatch.setattr(orchestrator, "resolve_redirect", lambda url: None)
+    app_row = _tailored_app(db, match_score=0.9, apply_url="https://www.adzuna.in/land/ad/42")
+    orchestrator.apply_to_job(db, app_row)
+    assert seen == [] and app_row.job_posting.apply_url == "https://www.adzuna.in/land/ad/42"
+
+
+def test_resolve_redirect_finds_ats_link(monkeypatch):
+    import httpx
+    from app.ingestion import url_resolver
+
+    class Resp:
+        def __init__(self, url, text):
+            self.url, self.text = httpx.URL(url), text
+
+    pages = {
+        "https://www.adzuna.in/land/ad/1": Resp("https://jobs.lever.co/acme/abc-123", ""),
+        "https://www.adzuna.in/land/ad/2": Resp("https://www.adzuna.in/details/2",
+                                                '<a href="https://boards.greenhouse.io/acme/jobs/77">Apply</a>'),
+        "https://www.adzuna.in/land/ad/3": Resp("https://www.adzuna.in/details/3", "<p>nothing</p>"),
+        "https://www.adzuna.in/land/ad/4": Resp("https://careers.example.com/job/4", ""),
+    }
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: pages[url])
+    assert url_resolver.resolve_redirect("https://www.adzuna.in/land/ad/1") == "https://jobs.lever.co/acme/abc-123"
+    assert url_resolver.resolve_redirect("https://www.adzuna.in/land/ad/2") == "https://boards.greenhouse.io/acme/jobs/77"
+    assert url_resolver.resolve_redirect("https://www.adzuna.in/land/ad/3") is None
+    assert url_resolver.resolve_redirect("https://www.adzuna.in/land/ad/4") == "https://careers.example.com/job/4"
+    assert url_resolver.is_aggregator_url("https://www.adzuna.in/x") and not url_resolver.is_aggregator_url("https://jobs.lever.co/a/b")

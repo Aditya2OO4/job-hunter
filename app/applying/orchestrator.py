@@ -13,7 +13,7 @@ from app.core.clock import utcnow
 from app.core.config import settings
 from app.models.job import JobPosting, Application, ApplicationStatus, ApplyType, SourcePlatform
 from app.applying import api_submitters, browser_autofill
-from app.ingestion.url_resolver import parse_ats_url
+from app.ingestion.url_resolver import is_aggregator_url, parse_ats_url, resolve_redirect
 from app.notify import email_notifier
 
 logger = logging.getLogger(__name__)
@@ -65,6 +65,13 @@ def apply_to_job(db: Session, application: Application) -> Application:
         else:
             logger.info(f"API submit failed for job {job.id}, falling back to autofill: {detail}")
             # fall through to Tier 2
+
+    # Aggregator redirect links (Adzuna/Jooble) hide the employer's page; follow them once
+    # so a Greenhouse/Lever posting underneath can reach auto-submit and autofill.
+    if is_aggregator_url(job.apply_url) and (real_url := resolve_redirect(job.apply_url)):
+        logger.info(f"Job {job.id}: aggregator link resolved to {real_url}")
+        job.apply_url = real_url
+        db.commit()
 
     # --- Tier 1b: browser auto-submit (opt-in), Greenhouse/Lever forms only ---
     if settings.auto_submit and (ats := parse_ats_url(job.apply_url)):
